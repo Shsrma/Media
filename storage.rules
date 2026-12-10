@@ -1,0 +1,101 @@
+rules_version = '2';
+
+// Shree Creation — Firebase Storage security rules (Phase 1 foundation).
+//
+// Three isolated workflows, each in its own path family, per
+// docs/SECURITY_PLAN.md §3:
+//   A. /custom-requests/{uid}/...   private customer reference images
+//   B. /reviews/{reviewId}/...      private pending review photos
+//      /reviews-public/{reviewId}/... public, Function-written only (copy-on-approval)
+//   C. /orders/{orderId}/production/... seller manufacturing photos, scoped per order
+//   Catalogue: /catalogue/{productId}/... public product images, seller-managed
+
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function role() {
+      return isSignedIn() ? request.auth.token.role : null;
+    }
+
+    function isSeller() {
+      return role() == 'seller' || role() == 'superAdmin';
+    }
+
+    // Defense in depth: never trust size/contentType reported only by the
+    // client UI — these are re-checked here at the Storage boundary too.
+    function isValidImage() {
+      return request.resource.size < 10 * 1024 * 1024
+        && request.resource.contentType.matches('image/(jpeg|png|webp|gif)');
+    }
+
+    function isValidDesignFile() {
+      return request.resource.size < 20 * 1024 * 1024
+        && (request.resource.contentType.matches('image/(jpeg|png|webp|gif)')
+            || request.resource.contentType == 'application/pdf');
+    }
+
+    function orderBelongsToCaller(orderId) {
+      return isSignedIn()
+        && firestore.get(/databases/(default)/documents/orders/$(orderId)).data.customerId == request.auth.uid;
+    }
+
+    function reviewBelongsToCaller(reviewId) {
+      return isSignedIn()
+        && firestore.get(/databases/(default)/documents/reviews/$(reviewId)).data.customerId == request.auth.uid;
+    }
+
+    // ---------- A: private customer custom-request attachments ----------
+    match /custom-requests/{uid}/{requestId}/{fileName} {
+      allow read: if (isSignedIn() && request.auth.uid == uid) || isSeller();
+      allow create: if isSignedIn() && request.auth.uid == uid && isValidDesignFile();
+      allow update, delete: if (isSignedIn() && request.auth.uid == uid) || isSeller();
+    }
+
+    // ---------- C: seller manufacturing photos, scoped to the order's owner ----------
+    match /orders/{orderId}/production/{fileName} {
+      allow read: if isSeller() || orderBelongsToCaller(orderId);
+      allow write: if isSeller() && isValidImage();
+    }
+
+    // ---------- C: quality-control photos — same ownership scoping, own path ----------
+    // Kept separate from /production so QC evidence has its own lifecycle
+    // (e.g. different retention policy) without being mixed into the
+    // general production-photo stream.
+    match /orders/{orderId}/quality-control/{fileName} {
+      allow read: if isSeller() || orderBelongsToCaller(orderId);
+      allow write: if isSeller() && isValidImage();
+    }
+
+    // ---------- B: review photos, pending moderation (never public) ----------
+    match /reviews/{reviewId}/{fileName} {
+      allow read: if isSeller() || reviewBelongsToCaller(reviewId);
+      allow create: if (reviewBelongsToCaller(reviewId) || isSeller()) && isValidImage();
+      allow update, delete: if isSeller();
+    }
+
+    // ---------- B: review photos, after moderation approval ----------
+    // Written only by the Cloud Function that performs copy-on-approval
+    // (Admin SDK, bypasses these rules) — never directly by any client,
+    // including the seller who approved it, so a rules mistake elsewhere
+    // can never make an unapproved photo public.
+    match /reviews-public/{reviewId}/{fileName} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    // ---------- Catalogue images ----------
+    match /catalogue/{productId}/{fileName} {
+      allow read: if true;
+      allow write: if isSeller() && isValidImage();
+    }
+
+    // ---------- default deny ----------
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

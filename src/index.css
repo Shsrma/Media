@@ -1,0 +1,84 @@
+@import 'tailwindcss';
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  /* Light theme: white / ice blue / frosted white / cyan / turquoise / purple / magenta accents */
+  --background: 210 60% 98%;
+  --foreground: 230 35% 12%;
+  --surface: 0 0% 100%;
+  --surface-foreground: 230 35% 12%;
+  --muted: 210 40% 94%;
+  --muted-foreground: 225 15% 40%;
+  --border: 210 30% 88%;
+  --glass-bg: 210 60% 98%;
+  --glass-border: 210 40% 85%;
+
+  --primary: 189 94% 43%; /* cyan */
+  --primary-foreground: 0 0% 100%;
+  --secondary: 172 66% 40%; /* turquoise */
+  --accent: 271 76% 53%; /* purple */
+  --accent-2: 322 70% 52%; /* magenta */
+  --ring: 189 94% 43%;
+
+  --radius: 1rem;
+}
+
+.dark {
+  /* Dark theme: midnight navy / cyan / turquoise / electric blue / purple / violet / magenta / emerald */
+  --background: 230 45% 7%; /* midnight navy */
+  --foreground: 210 40% 96%;
+  --surface: 230 40% 11%;
+  --surface-foreground: 210 40% 96%;
+  --muted: 230 30% 16%;
+  --muted-foreground: 215 20% 70%;
+  --border: 230 25% 22%;
+  --glass-bg: 230 45% 10%;
+  --glass-border: 230 30% 28%;
+
+  --primary: 189 94% 55%; /* cyan */
+  --primary-foreground: 230 45% 7%;
+  --secondary: 172 70% 48%; /* turquoise */
+  --accent: 271 80% 62%; /* electric purple/violet */
+  --accent-2: 322 80% 60%; /* magenta */
+  --emerald: 160 70% 45%;
+  --ring: 189 94% 55%;
+}
+
+@theme inline {
+  --color-background: hsl(var(--background));
+  --color-foreground: hsl(var(--foreground));
+  --color-surface: hsl(var(--surface));
+  --color-surface-foreground: hsl(var(--surface-foreground));
+  --color-muted: hsl(var(--muted));
+  --color-muted-foreground: hsl(var(--muted-foreground));
+  --color-border: hsl(var(--border));
+  --color-primary: hsl(var(--primary));
+  --color-primary-foreground: hsl(var(--primary-foreground));
+  --color-secondary: hsl(var(--secondary));
+  --color-accent: hsl(var(--accent));
+  --color-accent-2: hsl(var(--accent-2));
+  --color-ring: hsl(var(--ring));
+  --radius-lg: var(--radius);
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  body {
+    @apply bg-background text-foreground;
+    font-family: system-ui, 'Segoe UI', Roboto, sans-serif;
+    min-height: 100svh;
+  }
+}
+
+@layer components {
+  .glass-panel {
+    background: color-mix(in oklab, hsl(var(--glass-bg)) 65%, transparent);
+    border: 1px solid color-mix(in oklab, hsl(var(--glass-border)) 80%, transparent);
+    backdrop-filter: blur(16px) saturate(160%);
+    -webkit-backdrop-filter: blur(16px) saturate(160%);
+  }
+}

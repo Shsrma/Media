@@ -1,0 +1,250 @@
+rules_version = '2';
+
+// Shree Creation — Firestore security rules (Phase 1 foundation).
+//
+// Trust model (see docs/SECURITY_PLAN.md): role comes ONLY from the Auth
+// custom claim (request.auth.token.role), never from any Firestore field.
+// Everything is default-deny; a collection is only reachable if an explicit
+// rule below grants it.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------- helpers ----------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function role() {
+      return isSignedIn() ? request.auth.token.role : null;
+    }
+
+    function isSeller() {
+      return role() == 'seller' || role() == 'superAdmin';
+    }
+
+    function isSuperAdmin() {
+      return role() == 'superAdmin';
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function unchanged(field) {
+      return request.resource.data[field] == resource.data[field];
+    }
+
+    // ---------- users ----------
+    match /users/{uid} {
+      allow read: if isOwner(uid) || isSeller();
+
+      // Self-registration profile doc: must self-declare as 'customer' —
+      // seller/superAdmin is only ever granted via the updateUserRole /
+      // bootstrapInitialAdmin Cloud Functions (Admin SDK, bypasses these
+      // rules entirely), never through a client-issued create.
+      allow create: if isOwner(uid)
+        && request.resource.data.uid == uid
+        && request.resource.data.roleDisplay == 'customer';
+
+      // Owner may update their own profile but can never change uid or
+      // roleDisplay themselves — that field only ever changes via the
+      // Cloud Functions above.
+      allow update: if isOwner(uid)
+        && unchanged('uid')
+        && unchanged('roleDisplay');
+
+      allow delete: if false;
+    }
+
+    // ---------- categories / materials (reference data) ----------
+    match /categories/{categoryId} {
+      allow read: if resource.data.isActive == true || isSeller();
+      allow write: if isSeller();
+    }
+
+    match /materials/{materialId} {
+      allow read: if isSeller();
+      allow write: if isSeller();
+    }
+
+    // ---------- products (catalogue) ----------
+    match /products/{productId} {
+      allow read: if resource.data.isActive == true || isSeller();
+      allow write: if isSeller();
+    }
+
+    // ---------- inventory ----------
+    match /inventory/{inventoryId} {
+      allow read: if isSeller();
+      allow write: if isSeller();
+    }
+
+    // ---------- customRequests (Workflow A) ----------
+    match /customRequests/{requestId} {
+      allow read: if isSeller() || (isSignedIn() && resource.data.customerId == request.auth.uid);
+
+      allow create: if isSignedIn()
+        && request.resource.data.customerId == request.auth.uid
+        && request.resource.data.status == 'submitted';
+
+      // Owner may still edit their own request only while it hasn't been
+      // picked up yet; once under review only the seller can change it.
+      allow update: if isSeller()
+        || (isSignedIn()
+            && resource.data.customerId == request.auth.uid
+            && resource.data.status == 'submitted'
+            && request.resource.data.customerId == request.auth.uid);
+
+      allow delete: if false;
+    }
+
+    // ---------- quotations ----------
+    match /quotations/{quotationId} {
+      allow read: if isSeller() || (isSignedIn() && resource.data.customerId == request.auth.uid);
+
+      // Only a seller drafts/sends/revises a quotation.
+      allow create, delete: if isSeller();
+
+      allow update: if isSeller()
+        || (
+          // Customer may directly REJECT a quotation sent to them — no
+          // other field may move. Accepting is deliberately NOT
+          // client-writable here: acceptance must create an order with a
+          // frozen snapshot (see functions/src/orders.ts acceptQuotation),
+          // which only a Cloud Function using the Admin SDK can be trusted
+          // to do atomically and correctly.
+          isSignedIn()
+          && resource.data.customerId == request.auth.uid
+          && resource.data.status == 'sent'
+          && request.resource.data.status == 'rejected'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])
+        );
+    }
+
+    // ---------- orders ----------
+    // Orders are never created or mutated directly by a client — only by
+    // Cloud Functions (converting an accepted quotation, or catalogue
+    // checkout) using the Admin SDK, which bypasses these rules entirely.
+    // This guarantees totals/snapshots can never be forged client-side.
+    match /orders/{orderId} {
+      allow read: if isSeller() || (isSignedIn() && resource.data.customerId == request.auth.uid);
+      allow write: if false;
+
+      match /orderEvents/{eventId} {
+        allow read: if isSeller()
+          || (isSignedIn()
+              && get(/databases/$(database)/documents/orders/$(orderId)).data.customerId == request.auth.uid);
+        // Seller/admin append production & status entries directly;
+        // customers never write their own order's event log.
+        allow create: if isSeller();
+        allow update, delete: if false;
+      }
+    }
+
+    // ---------- payments ----------
+    match /payments/{paymentId} {
+      allow read: if isSeller()
+        || (isSignedIn()
+            && get(/databases/$(database)/documents/orders/$(resource.data.orderId)).data.customerId == request.auth.uid);
+      allow write: if isSeller();
+    }
+
+    // ---------- shipments ----------
+    match /shipments/{shipmentId} {
+      allow read: if isSeller()
+        || (isSignedIn()
+            && get(/databases/$(database)/documents/orders/$(resource.data.orderId)).data.customerId == request.auth.uid);
+      allow write: if isSeller();
+    }
+
+    // ---------- reviews (Workflow B) ----------
+    match /reviews/{reviewId} {
+      // Public can only ever see moderated-approved reviews; the owner can
+      // see their own regardless of moderation state; seller/admin see all.
+      allow read: if resource.data.moderationStatus == 'approved'
+        || isSeller()
+        || (isSignedIn() && resource.data.customerId == request.auth.uid);
+
+      // A customer may only review an order that is actually theirs and
+      // actually delivered — checked here against the live order document,
+      // not trusted from the request payload. isVerifiedPurchase/moderation
+      // start false/pending regardless of what the client sends.
+      allow create: if isSignedIn()
+        && request.resource.data.customerId == request.auth.uid
+        && request.resource.data.moderationStatus == 'pending'
+        && request.resource.data.isVerifiedPurchase == false
+        && request.resource.data.rating >= 1 && request.resource.data.rating <= 5
+        && get(/databases/$(database)/documents/orders/$(request.resource.data.orderId)).data.customerId == request.auth.uid
+        && get(/databases/$(database)/documents/orders/$(request.resource.data.orderId)).data.status in ['delivered', 'received'];
+
+      // Owner may edit their own text/rating/photos only before moderation;
+      // seller/admin moderate (and nothing else) after that.
+      allow update: if (isSignedIn()
+            && resource.data.customerId == request.auth.uid
+            && resource.data.moderationStatus == 'pending'
+            && request.resource.data.customerId == request.auth.uid
+            && request.resource.data.moderationStatus == 'pending'
+            && request.resource.data.isVerifiedPurchase == false)
+        || (isSeller()
+            && request.resource.data.diff(resource.data).affectedKeys()
+                 .hasOnly(['moderationStatus', 'moderatedBy', 'photos', 'isVerifiedPurchase', 'updatedAt']));
+
+      allow delete: if false;
+    }
+
+    // ---------- notifications ----------
+    match /notifications/{notificationId} {
+      allow read: if isSignedIn() && resource.data.userId == request.auth.uid;
+      // Notifications are server-generated (Cloud Functions); the owner may
+      // only flip their own readAt, nothing else.
+      allow create: if false;
+      allow update: if isSignedIn()
+        && resource.data.userId == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readAt']);
+      allow delete: if false;
+    }
+
+    // ---------- conversations (WhatsApp/email log) ----------
+    match /conversations/{conversationId} {
+      allow read: if isSeller() || (isSignedIn() && resource.data.customerId == request.auth.uid);
+      allow write: if isSeller();
+
+      match /messages/{messageId} {
+        allow read: if isSeller()
+          || (isSignedIn()
+              && get(/databases/$(database)/documents/conversations/$(conversationId)).data.customerId == request.auth.uid);
+        allow write: if isSeller();
+      }
+    }
+
+    // ---------- settings ----------
+    match /settings/{settingId} {
+      // Store-wide config (delivery areas, tax rate, etc.) is read by guests
+      // at checkout; the one exception is the internal bootstrap flag,
+      // which no client — including signed-in sellers — may ever read or
+      // write directly.
+      allow read: if settingId != 'bootstrap';
+      allow write: if settingId != 'bootstrap' && isSuperAdmin();
+    }
+
+    // ---------- coupons ----------
+    match /coupons/{couponId} {
+      allow read: if isSignedIn();
+      allow write: if isSeller();
+    }
+
+    // ---------- auditLogs ----------
+    // Written only by Cloud Functions via the Admin SDK, which bypasses
+    // these rules — so this is correctly an unconditional deny for every
+    // client, including super admins.
+    match /auditLogs/{logId} {
+      allow read, write: if false;
+    }
+
+    // ---------- default deny ----------
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

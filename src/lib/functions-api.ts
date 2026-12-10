@@ -1,0 +1,114 @@
+import { httpsCallable } from 'firebase/functions'
+import { functions } from '@/lib/firebase'
+import type { QuotationCostBreakdown } from '@/types/firestore'
+import type { OrderStatus } from '@/types/orderStatus'
+
+/**
+ * Typed wrappers around the server-trusted Cloud Functions callables —
+ * every sensitive business action (quotation math, order creation, status
+ * transitions, payment recording, review moderation) is computed and
+ * authorized server-side; the client only ever supplies raw inputs, never
+ * the resulting totals/state (see docs/SECURITY_PLAN.md).
+ */
+
+export interface CreateQuotationInput {
+  customerId: string
+  customRequestId?: string | null
+  materialCostPaise: number
+  cuttingCostPaise: number
+  designCostPaise: number
+  ledElectricalCostPaise: number
+  finishingCostPaise: number
+  installationCostPaise: number
+  packagingCostPaise: number
+  deliveryCostPaise: number
+  discountPaise?: number
+  taxRatePercent: number
+  estimatedProductionDays: number
+  validityDays?: number
+  lineItems?: unknown[]
+  revisionOf?: string | null
+  revisionNote?: string | null
+}
+
+export interface CreateQuotationResult {
+  ok: true
+  quotationId: string
+  totalPaise: number
+}
+
+export const createQuotationFn = httpsCallable<CreateQuotationInput, CreateQuotationResult>(
+  functions,
+  'createQuotation',
+)
+
+export interface AcceptQuotationInput {
+  quotationId: string
+  shippingAddress: {
+    line1: string
+    line2?: string
+    city: string
+    state: string
+    pincode: string
+    country: string
+  }
+}
+
+export const acceptQuotationFn = httpsCallable<AcceptQuotationInput, { ok: true; orderId: string }>(
+  functions,
+  'acceptQuotation',
+)
+
+export interface UpdateOrderStatusInput {
+  orderId: string
+  newStatus: OrderStatus
+  note?: string
+}
+
+export const updateOrderStatusFn = httpsCallable<
+  UpdateOrderStatusInput,
+  { ok: true; previousStatus: OrderStatus; newStatus: OrderStatus }
+>(functions, 'updateOrderStatus')
+
+export interface RecordPaymentInput {
+  orderId: string
+  method: 'cash' | 'upi' | 'bank_transfer'
+  amountPaise: number
+  referenceNote?: string
+}
+
+export const recordPaymentFn = httpsCallable<
+  RecordPaymentInput,
+  { ok: true; paymentId: string; paymentStatus: 'unpaid' | 'partial' | 'paid' | 'refunded' }
+>(functions, 'recordPayment')
+
+export interface ModerateReviewInput {
+  reviewId: string
+  decision: 'approved' | 'rejected'
+}
+
+export const moderateReviewFn = httpsCallable<ModerateReviewInput, { ok: true; decision: string }>(
+  functions,
+  'moderateReview',
+)
+
+export interface BootstrapInitialAdminInput {
+  secret: string
+}
+
+export const bootstrapInitialAdminFn = httpsCallable<BootstrapInitialAdminInput, { ok: true }>(
+  functions,
+  'bootstrapInitialAdmin',
+)
+
+export interface UpdateUserRoleInput {
+  targetUid: string
+  newRole: 'customer' | 'seller' | 'superAdmin'
+}
+
+export const updateUserRoleFn = httpsCallable<
+  UpdateUserRoleInput,
+  { ok: true; previousRole: string; newRole: string }
+>(functions, 'updateUserRole')
+
+export type { QuotationCostBreakdown }

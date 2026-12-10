@@ -1,0 +1,7 @@
+{
+  "projects": {
+    "default": "shree-creation-2e768",
+    "staging": "shree-creation-2e768",
+    "production": "your-production-firebase-project-id"
+  }
+}
