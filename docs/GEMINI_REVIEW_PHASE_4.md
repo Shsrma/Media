@@ -620,6 +620,110 @@ Phase 4 is **not** marked complete. Batch 2 has **not** been started.
 
 ---
 
+## Emulator Isolation Hardening — Pre-Batch 2
+
+**Date:** 2026-12-11. **Scope:** Closes the two residual risks identified in the preceding "Batch 1 — Final Safety Verification" section: `tests/integration/auth-roles.test.ts`'s missing fail-closed guard, and `functions/src/admin.ts`'s unguarded Admin SDK initialization. No other file was touched. No billing, deployment, production writes, or ADC-based production access occurred. Nothing was committed or pushed. Batch 2 and guest checkout were **not** started.
+
+**Initial state:** branch `main`, commit `5f3380c` ("Version-3"), clean working tree (the Batch 1 work had been committed by the user since the last session). No emulator ports were listening before any change was made.
+
+### Exact files changed
+
+- **New:** `tests/integration/emulatorSafety.ts` — a shared `assertEmulatorSafety(callerLabel, requiredHostVars)` helper, used by all four integration test files below instead of duplicating the same check four times.
+- **Modified:** `tests/integration/testAdmin.ts` — delegates its existing guard to the shared helper (same behavior, now also checks `GCLOUD_PROJECT`).
+- **Modified:** `tests/integration/firebase-client-init.test.ts` — delegates to the shared helper; now imports `EXPECTED_TEST_PROJECT_ID` from it instead of redeclaring the constant locally.
+- **Modified:** `tests/integration/auth-roles.test.ts` — **newly guarded.** Previously had no safety check at all.
+- **Modified:** `functions/src/admin.ts` — new `assertAdminSdkEmulatorSafety()`, called before `initializeApp()`.
+
+### Exact guard conditions
+
+**`tests/integration/emulatorSafety.ts`** (shared by all four integration test files):
+1. Every host env var the specific caller passes in must be set (`FIRESTORE_EMULATOR_HOST` / `FIREBASE_AUTH_EMULATOR_HOST` / `FIREBASE_STORAGE_EMULATOR_HOST`, as applicable to what that file actually uses) — else throw an explicit, named error before any Firebase SDK is touched.
+2. If `GCLOUD_PROJECT` is set at all, it must equal `demo-shree-creation` — else throw. This was added as a second, independent layer: it is the one signal every `firebase emulators:exec`/`emulators:start` invocation injects regardless of which specific services a given test file happens to use (confirmed empirically — see below), so it catches "the harness is running, but against the wrong project" even for a file whose own required-host-var list wouldn't otherwise detect that.
+3. Per-file required host vars: `testAdmin.ts` → Firestore + Auth (unchanged from before); `firebase-client-init.test.ts` → Firestore + Auth + Storage (unchanged); **`auth-roles.test.ts` → Auth (new)** — this file only touches Auth and Functions directly, and there is no official per-service emulator-host env var for Functions, so its Auth requirement plus the shared `GCLOUD_PROJECT` check together close the gap.
+
+**`functions/src/admin.ts`** (`assertAdminSdkEmulatorSafety()`, called before `initializeApp()`):
+1. If `process.env.FUNCTIONS_EMULATOR !== 'true'`, return immediately — never blocks a real deployment or any other context. This is the one env var confirmed (see below) to be injected exclusively into the real Cloud Functions runtime process when and only when it is running inside the Functions Emulator — it is never present in a deployed function, so this guard structurally cannot fire in production.
+2. If `FUNCTIONS_EMULATOR === 'true'`, require `FIRESTORE_EMULATOR_HOST`, `FIREBASE_AUTH_EMULATOR_HOST`, and `FIREBASE_STORAGE_EMULATOR_HOST` all to be set — else throw before `initializeApp()` runs. This is the actual danger case: the Functions Emulator running (e.g. someone runs `firebase emulators:start --only functions` alone) while Firestore/Auth/Storage are not also emulated, which would otherwise let every Admin SDK call in this file fall back to Application Default Credentials against the real `shree-creation-2e768` project.
+3. If `GCLOUD_PROJECT` is set and does not equal `demo-shree-creation`, throw — catches the emulator being pointed at the wrong project even when all three host vars are present.
+4. This check is driven entirely by a server-side-only process environment variable set by the Firebase CLI itself — nothing a browser bundle or any client-side flag can set or influence, so it cannot be bypassed from the client.
+
+### How the guard conditions were derived (not assumed)
+
+Before writing the `admin.ts` guard, I measured — rather than guessed — exactly which env vars the Firebase CLI actually injects, in two different places:
+
+1. **Into the wrapper process** (`firebase emulators:exec --only auth,firestore,storage,functions --project demo-shree-creation "node -e ...">`): confirmed `FIRESTORE_EMULATOR_HOST=127.0.0.1:8080`, `FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099`, `FIREBASE_STORAGE_EMULATOR_HOST=127.0.0.1:9199`, `GCLOUD_PROJECT=demo-shree-creation`. No Functions-specific host var exists at this layer.
+2. **Into the actual Cloud Functions runtime process** (the separate child process the Functions Emulator spawns to execute `admin.ts` and the exported functions — not the wrapper script): temporarily added a one-line debug log to `admin.ts` (`console.log('[DEBUG-ENV]', JSON.stringify({...}))`), rebuilt, triggered a functions-emulator startup via `firebase emulators:exec --only auth,firestore,storage,functions`, captured the output, then **fully reverted the file** before writing the real guard. Result: `FUNCTIONS_EMULATOR=true`, `FIRESTORE_EMULATOR_HOST=127.0.0.1:8080`, `FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099`, `FIREBASE_STORAGE_EMULATOR_HOST=127.0.0.1:9199`, `GCLOUD_PROJECT=demo-shree-creation` — confirming `FUNCTIONS_EMULATOR=true` is real, present, and exactly the signal needed to distinguish "running inside the Functions Emulator" from "running as a real deployed function" without guessing.
+
+### Direct test results without emulators
+
+Confirmed zero emulator ports listening (`netstat`) immediately before this run. Ran each integration test file directly via `npx vitest run <file>`, bypassing `firebase emulators:exec` entirely:
+
+| File | Before this hardening | After this hardening |
+|---|---|---|
+| `firebase-client-init.test.ts` | Failed closed (pre-existing guard) | Failed closed — same explicit error, now via the shared helper, 992ms, 0 tests run |
+| `business-flow.test.ts` | Failed closed (via `testAdmin.ts`) | Failed closed — same, 3.74s, 0 tests run |
+| `custom-request-status.test.ts` | Failed closed (via `testAdmin.ts`) | Failed closed — same, 2.73s, 0 tests run |
+| `auth-roles.test.ts` | **Failed only by accident** (`auth/network-request-failed` — nothing was listening on the hardcoded ports, not an explicit safety check) | **Now fails closed by design** — explicit `tests/integration/auth-roles.test.ts: required emulator environment variable(s) FIREBASE_AUTH_EMULATOR_HOST not set` error, 716ms, 0 tests run, 0 network activity |
+
+Every refusal was an explicit, named safety error (not an ordinary connection-refused error), and no file initialized any Firebase SDK or made any network request before refusing.
+
+Additionally, the `functions/src/admin.ts` guard was proven directly (not just by absence of failure) using three isolated `node -e "require('./lib/admin.js')"` invocations with hand-set env vars, before any emulator was involved:
+
+1. `FUNCTIONS_EMULATOR=true` with no emulator host vars set → **threw** the expected "Refusing to initialize the Admin SDK" error immediately.
+2. `FUNCTIONS_EMULATOR=true` with all three host vars set but `GCLOUD_PROJECT=shree-creation-2e768` → **threw** the expected project-mismatch error immediately.
+3. `FUNCTIONS_EMULATOR` unset (simulating a real deployment) → **no error**, confirming the guard does not interfere with legitimate production initialization.
+
+### Emulator-backed test results
+
+Ran the full documented sequence via the official emulator-wrapped commands (nothing invoked directly):
+
+| Command | Result |
+|---|---|
+| `npm run lint` | Clean |
+| `npm --prefix functions run build` | Clean |
+| `npm run build` | Clean |
+| `npm run test:unit` | **51/51 passed** |
+| `npm run test:rules` | **63/63 passed** |
+| `npm run test:integration` | **26/26 passed** |
+
+The `admin.ts` guard's `FUNCTIONS_EMULATOR === 'true'` branch is live during every `test:integration` run (confirmed via the debug-log measurement above) and did not block any of the 10 real Cloud Functions this run exercises (`onUserCreated`, `bootstrapInitialAdmin`, `updateUserRole`, `createQuotation`, `acceptQuotation`, `updateOrderStatus`, `recordPayment`, `onReviewCreated`, `moderateReview`, `updateCustomRequestStatus`) — all continued to execute and pass normally, because all three required host vars are present in this environment.
+
+### Environment loading behavior
+
+Unchanged from the prior "Batch 1 — Final Safety Verification" section: `.env.test` (`VITE_FIREBASE_PROJECT_ID=demo-shree-creation`) is loaded by Vite/Vitest's default `'test'` mode ahead of `.env.local`, and this was re-confirmed to still hold in this session — `firebase-client-init.test.ts`'s project-id assertion passed during the fresh `test:integration` run above, and `.env.local`'s real `shree-creation-2e768` project ID never reaches any test.
+
+### `.env.test` tracking status
+
+**Tracked.** `git ls-files .env.test` returns the file — it is committed (part of the `Version-3` commit made since the last session), contains only the non-secret dummy emulator values documented in `docs/FIREBASE_SETUP.md` §Path A (no API secrets, no real credentials), and is explicitly allow-listed in `.gitignore` via `!.env.test` alongside the pre-existing `!.env.example`. This gives the reproducibility the task asked for: anyone who clones the repository gets the same `demo-shree-creation` test configuration without any manual setup step.
+
+### Admin SDK safety behavior
+
+See "Exact guard conditions" above. Net effect: `functions/src/admin.ts`'s Admin SDK initialization is now guarded specifically against the one dangerous configuration it could previously reach silently — Functions Emulator running without its sibling emulators — while remaining a no-op (and therefore zero-risk to) any real deployment, because the guard's trigger condition (`FUNCTIONS_EMULATOR === 'true'`) is a value only the Firebase CLI's own emulator runtime sets, never present in production, and never settable by a browser-side variable.
+
+### ADC warning — analysis and remaining limitations
+
+The warning (`Application Default Credentials detected. Non-emulated services will access production using these credentials. Be careful!`) still appears once per `test:integration` run, unchanged. It is printed unconditionally by the Firebase CLI's Functions Emulator at startup whenever it detects ADC on the host machine — **it fires regardless of whether any function code actually calls a non-emulated service**, so its mere presence was never, by itself, evidence of either a leak or of safety. What changed in this hardening pass is not the warning (which cannot be suppressed without hiding a true statement about the host's credential state, and was never asked to be suppressed) but what happens *if* that warning's scenario ever became real: before this change, a Functions-Emulator-without-Firestore/Auth/Storage misconfiguration, or a future function calling an Admin SDK service outside Auth/Firestore/Storage, would have silently used ADC against the real project; now, for the "misconfigured `--only` flag" case specifically, `admin.ts` throws before any such call can happen. **Remaining limitation, stated plainly:** this guard only checks for the presence of Firestore/Auth/Storage emulator hosts — it does not and cannot detect a function that calls a genuinely different, still-non-emulated Admin SDK service (e.g. `getMessaging()`, Secret Manager) that might be added later; an audit of `functions/src/*.ts` (repeated in this session) still finds no such usage today, so this remains a structural safeguard against a future change, not evidence that no further auditing will ever be needed when new Admin SDK calls are added.
+
+### Final Git status
+
+```
+ M functions/src/admin.ts
+ M tests/integration/auth-roles.test.ts
+ M tests/integration/firebase-client-init.test.ts
+ M tests/integration/testAdmin.ts
+?? tests/integration/emulatorSafety.ts
+```
+
+Nothing committed, nothing pushed, nothing staged.
+
+### Confirmation
+
+No deployment, billing change, Blaze upgrade, production Storage resource creation, or production Firestore/Auth/Storage write occurred at any point in this session. All emulator processes used for verification were stopped afterward and `netstat` confirmed ports 4000/5001/8080/9099/9199/9150 were not listening at the end of the session. No secrets, API keys, or `.env.local` values were printed at any point — only variable names were inspected via `grep -o '^[A-Z_]*='`.
+
+**Phase 4 remains not complete. Batch 2 and guest checkout were not started.**
+
+---
+
 ## 11. Recommended Fix Order
 
 1. **Critical / Immediate Production-Data & Emulator Safety**

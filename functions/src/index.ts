@@ -177,3 +177,10 @@ export * from './reviews'
 
 // ---- Phase 4: seller catalogue/dashboard foundation ----
 export * from './customRequests'
+
+// ---- MongoDB migration Run 1: new MongoDB-authoritative role/permission
+// model, God Admin bootstrap, staff management (docs/MONGODB_MIGRATION_PLAN.md).
+// Additive only — everything above this line is unchanged and still reads
+// its role from the legacy Firebase Auth custom claim / Firestore. ----
+export * from './godAdminBootstrap'
+export * from './staffManagement'

@@ -14,7 +14,9 @@
     "test:unit": "vitest run tests/unit",
     "test:rules": "firebase emulators:exec --only firestore,storage --project demo-shree-creation \"vitest run tests/rules\"",
     "test:integration": "npm --prefix functions run build && firebase emulators:exec --only auth,firestore,storage,functions --project demo-shree-creation \"vitest run tests/integration\"",
-    "test:all": "npm run lint && npm run build && npm run test:unit && npm run test:rules && npm run test:integration"
+    "test:all": "npm run lint && npm run build && npm run test:unit && npm run test:rules && npm run test:integration",
+    "db:local": "node scripts/start-local-mongo.mjs",
+    "test:mongo": "vitest run tests/mongo"
   },
   "dependencies": {
     "class-variance-authority": "^0.7.1",
@@ -40,6 +42,8 @@
     "eslint-plugin-react-refresh": "^0.5.8",
     "firebase-admin": "^14.6.0",
     "globals": "^17.14.0",
+    "mongodb": "^7.10.0",
+    "mongodb-memory-server": "^12.0.0",
     "tailwindcss": "^4.3.5",
     "typescript": "~6.0.3",
     "typescript-eslint": "^8.73.0",

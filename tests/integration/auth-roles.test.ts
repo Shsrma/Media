@@ -9,6 +9,20 @@ import {
 } from 'firebase/auth'
 import { connectFunctionsEmulator, getFunctions, httpsCallable } from 'firebase/functions'
 import { afterAll, describe, expect, it } from 'vitest'
+import { assertEmulatorSafety } from './emulatorSafety'
+
+/**
+ * Fail-closed guard — runs BEFORE `initializeApp`/`connectAuthEmulator`
+ * below. This file previously had no guard of its own: it hardcodes
+ * `connectAuthEmulator`/`connectFunctionsEmulator` at `127.0.0.1`, so
+ * without this check it would only "fail safe" by accident, whenever
+ * nothing happened to be listening on those ports — and would silently run
+ * against whatever *was* listening there otherwise (a stray emulator, an
+ * unrelated local service), exactly the false-negative already seen once
+ * in this project. See docs/GEMINI_REVIEW_PHASE_4.md, "Emulator Isolation
+ * Hardening — Pre-Batch 2".
+ */
+assertEmulatorSafety('tests/integration/auth-roles.test.ts', ['FIREBASE_AUTH_EMULATOR_HOST'])
 
 // Matches functions/.secret.local — local-only, git-ignored, never the real
 // production secret (see docs/FIREBASE_SETUP.md).

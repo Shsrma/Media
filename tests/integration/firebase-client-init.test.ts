@@ -5,38 +5,26 @@ import type { Firestore } from 'firebase/firestore'
 import type { Functions } from 'firebase/functions'
 import type { FirebaseStorage } from 'firebase/storage'
 import { beforeAll, describe, expect, it } from 'vitest'
+import { assertEmulatorSafety, EXPECTED_TEST_PROJECT_ID } from './emulatorSafety'
 
 /**
  * Fail-closed guard — runs BEFORE the real `src/lib/firebase.ts` module is
  * ever imported (see the dynamic `import()` inside `beforeAll` below; a
  * static top-level `import` would be hoisted ahead of this check by the
  * module loader, which is exactly what this guard exists to prevent). If
- * these emulator-host variables aren't set, this file is being run outside
- * `firebase emulators:exec` and must not import a module that initializes
- * real Firebase client SDKs (see docs/GEMINI_REVIEW_PHASE_4.md, EMU-01).
+ * these emulator-host variables aren't set, or the emulator project id
+ * doesn't match, this file is being run outside `firebase emulators:exec`
+ * (or against the wrong project) and must not import a module that
+ * initializes real Firebase client SDKs (see docs/GEMINI_REVIEW_PHASE_4.md,
+ * EMU-01 and "Emulator Isolation Hardening — Pre-Batch 2").
  */
 function assertRunningInsideEmulatorHarness(): void {
-  const required = ['FIRESTORE_EMULATOR_HOST', 'FIREBASE_AUTH_EMULATOR_HOST', 'FIREBASE_STORAGE_EMULATOR_HOST'] as const
-  const missing = required.filter((name) => !process.env[name])
-  if (missing.length > 0) {
-    throw new Error(
-      `tests/integration/firebase-client-init.test.ts: missing required emulator environment variable(s) ` +
-        `${missing.join(', ')}. Run via \`npm run test:integration\` only — refusing to import ` +
-        'src/lib/firebase.ts outside the emulator harness.',
-    )
-  }
+  assertEmulatorSafety('tests/integration/firebase-client-init.test.ts', [
+    'FIRESTORE_EMULATOR_HOST',
+    'FIREBASE_AUTH_EMULATOR_HOST',
+    'FIREBASE_STORAGE_EMULATOR_HOST',
+  ])
 }
-
-/**
- * The project id this test expects, regardless of whatever real project id
- * happens to be sitting in the developer's .env.local. This repo's
- * .env.test (loaded automatically by Vite/Vitest for the "test" mode, with
- * higher priority than .env.local — see docs/GEMINI_REVIEW_PHASE_4.md
- * remediation notes) pins VITE_FIREBASE_PROJECT_ID to this same value, so
- * the two are expected to agree; this constant is the source of truth for
- * the assertion, not a read-back of whatever env happened to resolve.
- */
-const EXPECTED_TEST_PROJECT_ID = 'demo-shree-creation'
 
 describe('src/lib/firebase.ts — real client module, isolated to the demo emulator project', () => {
   let app: FirebaseApp
