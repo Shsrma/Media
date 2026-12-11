@@ -1,5 +1,5 @@
-import { doc, serverTimestamp, setDoc, where } from 'firebase/firestore'
-import { typedCollection } from '@/lib/firebase-firestore'
+import { doc, getCountFromServer, query, serverTimestamp, setDoc, where } from 'firebase/firestore'
+import { runFirestoreOp, typedCollection } from '@/lib/firebase-firestore'
 import { createRepository } from '@/lib/repositories/createRepository'
 import type { CustomRequestDoc } from '@/types/firestore'
 
@@ -30,6 +30,29 @@ export function listIncomingCustomRequestsPage(
     direction: 'desc',
     pageSize,
     after,
+  })
+}
+
+/**
+ * Seller/admin queue view — the whole collection is readable by sellers, so
+ * (same tradeoff as products/categories) this fetches a single bounded page
+ * and lets the UI search/filter client-side rather than query per status.
+ */
+export async function listAllCustomRequestsForSeller(maxItems = 300) {
+  const result = await customRequestsRepository.list({
+    orderByField: 'createdAt',
+    direction: 'desc',
+    pageSize: maxItems,
+  })
+  return result.docs.map((d) => ({ ...d.data(), id: d.id }))
+}
+
+export async function countCustomRequestsByStatus(status: CustomRequestDoc['status']): Promise<number> {
+  return runFirestoreOp(async () => {
+    const snap = await getCountFromServer(
+      query(typedCollection<CustomRequestDoc>('customRequests'), where('status', '==', status)),
+    )
+    return snap.data().count
   })
 }
 

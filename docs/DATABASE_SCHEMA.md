@@ -35,13 +35,17 @@ Indexes: none beyond default (looked up by uid directly).
 Index: `isActive asc, sortOrder asc`.
 
 ## materials/{materialId}
-e.g. Acrylic 3mm, MDF 6mm, Sunboard 5mm.
+e.g. Acrylic, MDF, Sunboard — open-ended; the seller adds more via
+`/seller/materials` with no code change (Phase 4).
 | Field | Type |
 |---|---|
 | name | string |
+| description | string | *(Phase 4)* |
 | unit | string ('sheet', 'sqft', 'piece') |
 | costPerUnitPaise | number |
+| thicknesses | string[] | *(Phase 4)* free-form, e.g. `['3mm','5mm','6mm']` |
 | isActive | boolean |
+| internalNotes | string | *(Phase 4)* seller-only, never shown to customers |
 
 ## products/{productId}
 | Field | Type | Notes |
@@ -50,17 +54,25 @@ e.g. Acrylic 3mm, MDF 6mm, Sunboard 5mm.
 | description | string | |
 | categoryId | string | ref → categories |
 | images | string[] | public Storage URLs, catalogue workflow only |
-| basePriceNaise | number | base price in paise |
+| basePricePaise | number | base price in paise |
 | type | 'catalogue' \| 'custom_template' | custom_template = starting point for a custom request |
 | materialsAvailable | string[] | ref list → materials |
+| thicknessOptions | string[] | *(Phase 4)* free-form, e.g. `['3mm','5mm']`, independent of `materials.thicknesses` |
+| dimensions | map \| null | *(Phase 4)* `{ widthCm, heightCm, depthCm, notes }` |
 | customizable | boolean | allows size/text/color options at order time |
 | variantOptions | map[] \| null | [{ name: 'Size', values: ['6in','8in'] }, ...] |
 | stockQty | number \| null | null for made-to-order items |
+| availabilityStatus | 'in_stock' \| 'made_to_order' \| 'out_of_stock' | *(Phase 4)* |
+| isFeatured | boolean | *(Phase 4)* |
 | ratingAvg | number | denormalized from reviews, updated by Function |
 | ratingCount | number | denormalized |
-| isActive | boolean | |
+| isActive | boolean | doubles as the archive/restore flag in the Phase 4 seller catalogue UI |
 
 Indexes: `categoryId asc, isActive asc`; `isActive asc, ratingAvg desc`.
+
+Storage: product/category images also live at `categories/{categoryId}/{file}`
+(public read, seller/admin write — added in Phase 4, same shape as
+`catalogue/{productId}/{file}`) so categories can carry their own image.
 
 ## inventory/{materialId or sku}
 Tracks raw-material / finished-stock quantity separate from `products.stockQty`
@@ -82,8 +94,9 @@ Workflow A — customer custom design requests.
 | description | string | |
 | dimensions | map | { widthCm, heightCm, depthCm, notes } |
 | categoryId | string \| null | |
+| materialPreference | string \| null | *(Phase 4)* free-text, e.g. "Acrylic 5mm" — not a hard ref to `materials` |
 | attachments | map[] | [{ storagePath, fileName, contentType, sizeBytes, uploadedAt }] — **private**, see SECURITY_PLAN |
-| status | 'submitted' \| 'under_review' \| 'quoted' \| 'converted' \| 'rejected' | |
+| status | 'submitted' \| 'under_review' \| 'quoted' \| 'converted' \| 'rejected' | *(Phase 4)* `under_review`/`rejected` are set only via the `updateCustomRequestStatus` Cloud Function from the seller UI; `quoted` is set by `createQuotation`, `converted` by the (future) acceptance flow |
 | quotationId | string \| null | set once a quotation is issued |
 
 Index: `customerId asc, createdAt desc`; `status asc, createdAt desc` (seller queue).

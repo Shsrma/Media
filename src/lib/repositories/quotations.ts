@@ -1,8 +1,18 @@
-import { where } from 'firebase/firestore'
+import { getCountFromServer, query, where } from 'firebase/firestore'
+import { runFirestoreOp, typedCollection } from '@/lib/firebase-firestore'
 import { createRepository } from '@/lib/repositories/createRepository'
 import type { QuotationDoc } from '@/types/firestore'
 
 export const quotationsRepository = createRepository<QuotationDoc>('quotations')
+
+export async function countQuotationsByStatus(status: QuotationDoc['status']): Promise<number> {
+  return runFirestoreOp(async () => {
+    const snap = await getCountFromServer(
+      query(typedCollection<QuotationDoc>('quotations'), where('status', '==', status)),
+    )
+    return snap.data().count
+  })
+}
 
 export function listMyQuotationsPage(
   customerId: string,

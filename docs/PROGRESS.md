@@ -208,21 +208,157 @@ deployed to, had no billing change, and had no resource created on it.
       the emulator test suite, not via any built screen. That UI is later
       phase work.
 
+## Phase 4 — Seller dashboard & catalogue management
+
+Built and verified against the Firebase Emulator Suite only
+(`demo-shree-creation`). Nothing deployed to `shree-creation-2e768`; the
+project stays on Spark per standing instruction.
+
+- [x] Git baseline confirmed clean at phase start (`main`, two prior
+      commits, nothing untracked) — no new baseline commit was needed;
+      this phase's changes are left uncommitted in the working tree for
+      the owner to review and commit.
+- [x] **Seller dashboard** (`src/routes/SellerHome.tsx`, replacing the
+      Phase 3 placeholder it was explicitly documented as) — 8 stat cards
+      (total/active products, new custom requests, pending quotations,
+      active orders, orders in production, orders awaiting dispatch,
+      pending payments), each from a real Firestore aggregate count
+      (`getCountFromServer`, `src/features/dashboard/useSellerDashboardStats.ts`,
+      `src/lib/repositories/{products,customRequests,quotations,orders}.ts`).
+      Loading (skeleton grid), error (alert + retry), and empty
+      ("no activity yet") states — no invented numbers.
+- [x] **Seller layout** (`src/components/layout/{SellerLayout,SellerSidebar,SellerMobileNav}.tsx`) —
+      desktop sidebar + mobile bottom nav, dark/light theme toggle, glass
+      panels using the existing `--glass-*`/`--primary`/`--accent*`
+      tokens in `src/index.css`. Protected by the existing
+      `ProtectedRoute roles={['seller','superAdmin']}` — unchanged,
+      still the real enforcement is Firestore/Storage rules, not this
+      route guard.
+- [x] **UI primitive kit** (`src/components/ui/*`) — Button, Input,
+      Textarea, Select, Label, Card, Badge, Checkbox, Dialog, Skeleton,
+      EmptyState, Alert, Toast/ToastProvider. Hand-rolled Tailwind
+      components (no shadcn/ui CLI run yet, no Radix dependency added) —
+      first UI primitives in the repo; every later screen reuses them.
+- [x] **Product catalogue management** (`/seller/products*`,
+      `src/features/products/*`, `src/routes/seller/Product{New,Edit}Route.tsx`) —
+      list with search (title/slug), category filter, availability
+      filter, client-side pagination; create/edit form covering name,
+      slug (auto-suggested, editable), category, description, base
+      price, materials (checkbox list from the materials collection),
+      thickness options, dimensions, variant options, inventory
+      quantity, availability status, featured flag, multi-image upload
+      with per-file progress/removal/failure handling
+      (`ProductImageUploader.tsx`, existing `firebase-storage.ts`
+      `uploadFile`/`storagePaths.catalogueImage`), and a live preview
+      panel; archive/restore (soft `isActive` toggle, no hard delete).
+      `ProductDoc` extended with `thicknessOptions`, `dimensions`,
+      `availabilityStatus`, `isFeatured` (all optional-safe additions).
+- [x] **Category management** (`/seller/categories`,
+      `CategoryManagementRoute.tsx`, `CategoryFormDialog.tsx`) — create,
+      edit, archive, restore, display order (`sortOrder`), description.
+      Archiving a category with existing products shows the live
+      product count in a confirmation dialog before proceeding (soft
+      archive only — there is no hard-delete button at all, so
+      accidental deletion of a category with products is structurally
+      not possible, not just discouraged). New Storage path family
+      `categories/{categoryId}/{file}` (public read, seller/admin write)
+      added to `storage.rules` so category images are actually supported,
+      not just a dangling `imageUrl` field with no upload path.
+- [x] **Material management** (`/seller/materials`,
+      `MaterialManagementRoute.tsx`, `MaterialFormDialog.tsx`) — create,
+      edit, archive, restore; name, description, available thicknesses
+      (free-form string list), unit, cost per unit, availability,
+      internal notes (seller-only). `MaterialDoc` extended with
+      `description`, `thicknesses`, `internalNotes`. Fully data-driven —
+      MDF/Acrylic/Sunboard are not hardcoded anywhere; the seller adds
+      them (and anything else) through this screen.
+- [x] **Custom request management** (`/seller/custom-requests*`,
+      `CustomRequestListRoute.tsx`, `CustomRequestDetailRoute.tsx`) —
+      queue with search (title) and status filter; detail view showing
+      customer (joined from `users/{uid}`), requested design, material
+      preference (new `CustomRequestDoc.materialPreference` field),
+      dimensions, description, submission date, and private attachment
+      previews via the existing `getPrivateFileObjectUrl` (authenticated
+      read, short-lived object URL — never a public download URL).
+      Status changes (`under_review`/`rejected`) go through a **new**
+      Cloud Function, `updateCustomRequestStatus`
+      (`functions/src/customRequests.ts`), not a direct client write —
+      audit-logged and notifies the customer, matching the existing
+      `updateOrderStatus` pattern. The quotation editor and `quoted`/
+      `converted` transitions are explicitly out of scope for this phase.
+- [x] Categories/products/materials repositories extended
+      (`src/lib/repositories/{products,categories,materials,customRequests,quotations,orders}.ts`)
+      with seller-facing create/update/archive/restore/list-all/count
+      helpers — all are thin wrappers over the existing `createRepository`
+      convenience layer; no new permission is granted beyond what
+      `firestore.rules` already allowed sellers.
+- [x] Pure, framework-free form validators
+      (`src/lib/validation/{productValidation,categoryValidation,materialValidation}.ts`)
+      used by the forms and unit-tested directly (no DOM needed).
+- [x] `npm run lint` — clean, zero errors/warnings.
+- [x] `npm run build` — clean (`tsc -b && vite build`).
+- [x] **New** `npm run test:unit` (`vitest run tests/unit`) — 25 tests,
+      all passing: product/category/material validators (required
+      fields, slug format, price/stock bounds, `slugify`). Wired into
+      `npm run test:all`.
+- [x] `npm run test:rules` — **55/55 passing**, up from 42. 13 new
+      Firestore tests (seller create/update on `categories`/`materials`;
+      customer denied on both; archived category unreadable by a guest;
+      a different customer denied from changing another customer's
+      request status) + 3 new Storage tests (`categories/{id}/...`
+      public-read/seller-write).
+- [x] `npm run test:integration` — **26/26 passing**, up from 21. New
+      `tests/integration/custom-request-status.test.ts` (5 tests):
+      signed-out rejected, non-seller rejected, invalid status rejected,
+      seller's change reflected in Firestore, customer notification
+      created.
+- [x] `npm run test:all` — all five steps (lint, build, test:unit,
+      test:rules, test:integration) pass in sequence.
+- [ ] **Not covered by automated tests**: actual rendering/interaction of
+      the new screens in a browser (dashboard cards, product form
+      validation messages on screen, image upload UI, dialogs, mobile
+      nav, dark/light theme on these specific screens). No React
+      component-testing infrastructure (Testing Library/jsdom) exists in
+      this repo yet — adding it was out of scope for this phase rather
+      than silently skipped. All seven screens need a manual pass via
+      `npm run dev` + `npm run emulators` before being considered
+      customer-ready. See the Phase 4 completion report for the exact
+      list of workflows to click through.
+- [ ] Inventory as its own screen (`/seller/inventory`) was not built —
+      `stockQty`/`availabilityStatus` are managed per-product on the
+      product form only, matching what Part 2/3 of the phase brief
+      actually required; a dedicated inventory dashboard is future work.
+- [ ] Product search is client-side over a single bounded fetch (up to
+      500 products / 300 custom requests), not server-side query
+      pagination per filter combination — a deliberate, documented
+      tradeoff appropriate for a small business catalogue; revisit if the
+      catalogue grows into the thousands.
+- [ ] No shadcn/ui components were generated (`Phase 0` left this as a
+      checkbox); this phase hand-rolled a comparable Tailwind-only
+      primitive set instead rather than running the CLI mid-phase.
+
 ## Not started (require explicit approval before beginning, per project rules)
 
-- [ ] Product catalogue UI (browse + seller CRUD) — repository layer exists, no screens.
+- [ ] Public, guest-facing product catalogue browse UI (product cards,
+      carousels, category pages) — still not built; Phase 4 only built
+      the seller-facing management screens.
 - [ ] Cart, checkout (manual payment selection).
-- [ ] Custom request submission UI + image upload workflow (A) — repository exists, no screens.
-- [ ] Quotation/order/payment/review UI — all backend-complete (Functions +
-      rules + repositories), no customer- or seller-facing screens yet.
+- [ ] Custom request **submission** UI (the customer-facing form +
+      upload workflow) — repository exists, no customer-facing screen;
+      Phase 4 built the seller-facing queue/detail view only.
+- [ ] Quotation editor UI, order workspace UI, payment recording UI,
+      review UI — all backend-complete (Functions + rules +
+      repositories), no screens yet. **Explicitly deferred past this
+      phase per instruction** — not to be started without further
+      review.
 - [ ] Production management + design approval + manufacturing photo workflow (C) UI.
 - [ ] Shipping tracking.
 - [ ] Returns.
 - [ ] WhatsApp click-to-chat, email notifications, push notifications (FCM).
-- [ ] Seller dashboard, reports/analytics.
+- [ ] Reports/analytics.
 - [ ] Super admin: user/role management, settings, audit log viewer.
 - [ ] Coupons UI.
-- [ ] PWA manifest/service worker.
+- [ ] PWA manifest/service worker icons.
 - [ ] Deployment to staging, then production.
 
 ## Placeholder assets requiring replacement
@@ -261,18 +397,22 @@ Highlights:
 - `npm run build` — clean.
 - `npm run lint` — clean, zero errors/warnings.
 - `npm --prefix functions run build` (`tsc`) — clean.
-- `npm run test:rules` — **42/42 passing** (Firestore + Storage security
-  rules — role/price/quotation-total tampering, cross-customer access,
-  order-event immutability, review visibility/moderation-gating, the new
-  quality-control Storage path).
-- `npm run test:integration` — **21/21 passing**: 7 role bootstrap/
-  management, 3 importing the real `src/lib/firebase.ts` module against the
-  Auth emulator, and 11 new tests driving the full quotation → order →
-  status → payment → review → moderation business flow through the real
-  Cloud Functions, against the Auth + Firestore + Storage + Functions
-  emulators together.
-- `npm run test:all` — all four steps (lint, build, test:rules,
-  test:integration) pass in sequence.
+- `npm run test:rules` — **55/55 passing** (up from 42 as of Phase 4 — see
+  the Phase 4 section above for what was added): Firestore + Storage
+  security rules — role/price/quotation-total tampering, cross-customer
+  access, order-event immutability, review visibility/moderation-gating,
+  the quality-control Storage path, seller-managed categories/materials,
+  and the new `categories/{id}/...` Storage path.
+- `npm run test:integration` — **26/26 passing** (up from 21 as of
+  Phase 4): 7 role bootstrap/management, 3 importing the real
+  `src/lib/firebase.ts` module against the Auth emulator, 11 tests
+  driving the full quotation → order → status → payment → review →
+  moderation business flow, and 5 new tests for
+  `updateCustomRequestStatus`.
+- `npm run test:unit` — **25/25 passing** (new in Phase 4): pure
+  product/category/material form validators, no emulator required.
+- `npm run test:all` — all five steps (lint, build, test:unit,
+  test:rules, test:integration) pass in sequence.
 - `firebase --version` — `15.23.0`. `firebase login:list` — now logged in
   as `ankur.sharma2003sep20@gmail.com` (previously
   `ankur.sharma2003920@gmail.com`, which had no access — fixed by

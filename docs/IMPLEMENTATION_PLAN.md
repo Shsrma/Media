@@ -31,10 +31,12 @@ per the development rules in the project brief.
 
 ## Phase 2 — Catalogue & browsing
 
-- `products`, `categories`, `materials` CRUD (seller) + public browse (guest).
-- Product carousels, product cards, skeleton loaders, empty states.
+- `products`, `categories`, `materials` CRUD (seller) — **done, see Phase 4
+  below** (built ahead of schedule at the owner's request). Public
+  guest-facing browse/carousels/cards are still not built.
+- Product carousels, product cards, skeleton loaders, empty states (guest-facing — not built).
 - Seller catalogue image upload workflow (separate from custom-request/review
-  workflows, public Storage path).
+  workflows, public Storage path) — **done, see Phase 4**.
 
 ## Phase 3 — Cart, checkout, custom requests
 
@@ -77,13 +79,26 @@ per the development rules in the project brief.
 - WhatsApp: click-to-chat links from order/quotation pages pointing at the
   business number; no Business API automation in this phase.
 
-## Phase 8 — Seller dashboard, reports, admin, returns, coupons, audit
+## Phase 4 — Seller dashboard & catalogue management (done — see docs/PROGRESS.md)
 
-- Seller dashboard overview widgets.
+Pulled forward from Phase 8/2 at the owner's explicit request. Delivered:
+seller dashboard overview (real aggregate counts), full product
+catalogue management (CRUD, search/filter/pagination, archive/restore,
+multi-image upload), category management (CRUD, archive/restore, display
+order, images), material management (open-ended, no hardcoded list), and
+a custom-request queue/detail view with an authorized
+`updateCustomRequestStatus` Cloud Function. Quotation editor, order
+workspace, and the customer-facing storefront are explicitly deferred to
+later phases per the owner's instruction.
+
+## Phase 8 — Reports, admin, returns, coupons, audit
+
 - Reports/analytics (sales by period, production throughput).
 - Returns workflow.
 - Coupons CRUD + checkout application.
 - Super Admin: user/role management UI, settings, audit log viewer.
+- (Seller dashboard overview and catalogue/category/material management
+  moved to Phase 4, above — done.)
 
 ## Phase 9 — PWA, polish, QA
 

@@ -245,7 +245,48 @@ approves the review → the photo becomes readable at the public path. Also
 covered: non-seller callers rejected at every seller-only step; a
 quotation can't be accepted twice; a customer can't moderate a review.
 
-## 12. Order status lifecycle
+## 12. Phase 4 — seller catalogue/dashboard foundation
+
+- **`updateCustomRequestStatus`** (seller/admin only, new Cloud Function) —
+  the application's seller UI never calls `customRequests.update()`
+  directly for a status change; it always goes through this callable,
+  which audit-logs the change and notifies the customer. `firestore.rules`
+  still technically permits a direct seller write to `customRequests`
+  (unchanged, consistent with `products`/`categories`/`materials` being
+  direct seller-writable collections) — this Function is an
+  application-level discipline, the same posture already documented for
+  other seller-only collections, not an additional rules restriction.
+  Restricted to `newStatus` in `['under_review', 'rejected']`; `quoted`
+  is set only by `createQuotation`, `converted` only by a future
+  acceptance flow.
+- **New Storage path family**: `categories/{categoryId}/{file}` — public
+  read, seller/admin write, identical shape to the existing
+  `catalogue/{productId}/{file}` family, added so category images (Part 5
+  of the seller catalogue UI) have a security-rules-backed home. Covered
+  by the same `npm run test:rules` suite (3 new tests).
+- **Product catalogue images** continue to use the existing
+  `catalogue/{productId}/{file}` Storage path and `uploadFile`/
+  `getPublicFileUrl` helpers in `src/lib/firebase-storage.ts` — no new
+  upload mechanism was introduced. All of it is exercised against the
+  Firebase Emulator Suite only, per the project's Spark-plan constraint;
+  nothing was deployed to `shree-creation-2e768`.
+- **Custom request attachment previews** in the new seller detail screen
+  (`/seller/custom-requests/:id`) use the existing
+  `getPrivateFileObjectUrl` helper (authenticated `getBytes` + a
+  this-tab-only `URL.createObjectURL`), never a public download URL —
+  consistent with the existing private-attachment delivery model in §4.
+- 13 new Firestore rules tests + 3 new Storage rules tests (55 total, up
+  from 42) cover: seller create/update on `categories`/`materials`,
+  customer denied on both, archived categories unreadable by guests, a
+  different customer denied from updating someone else's custom request
+  status, and the new `categories/{id}/...` Storage path's public-read/
+  seller-write shape.
+- 5 new integration tests (26 total, up from 21) cover
+  `updateCustomRequestStatus`: unauthenticated rejected, non-seller
+  rejected, an invalid status value rejected, a seller's status change
+  reflected in Firestore, and the resulting customer notification.
+
+## 13. Order status lifecycle
 
 `src/types/orderStatus.ts` / `functions/src/orderStatus.ts` (duplicated by
 necessity — separate TypeScript programs, same tradeoff already accepted

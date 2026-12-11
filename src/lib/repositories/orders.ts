@@ -1,7 +1,9 @@
-import { collection, onSnapshot, orderBy, query, where } from 'firebase/firestore'
+import { collection, getCountFromServer, onSnapshot, orderBy, query, where } from 'firebase/firestore'
 import { db } from '@/lib/firebase'
+import { runFirestoreOp, typedCollection } from '@/lib/firebase-firestore'
 import { createRepository } from '@/lib/repositories/createRepository'
 import type { OrderDoc, OrderEventDoc } from '@/types/firestore'
+import type { OrderStatus } from '@/types/orderStatus'
 
 /**
  * Orders are read-only from the client (Firestore rules deny all client
@@ -29,5 +31,27 @@ export function listenToOrderEvents(orderId: string, callback: (events: (OrderEv
   const q = query(collection(db, 'orders', orderId, 'orderEvents'), orderBy('createdAt', 'asc'))
   return onSnapshot(q, (snap) => {
     callback(snap.docs.map((d) => ({ ...(d.data() as OrderEventDoc), id: d.id })))
+  })
+}
+
+export async function countOrdersByStatusIn(statuses: readonly OrderStatus[]): Promise<number> {
+  if (statuses.length === 0) return 0
+  return runFirestoreOp(async () => {
+    const snap = await getCountFromServer(
+      query(typedCollection<OrderDoc>('orders'), where('status', 'in', statuses.slice(0, 30))),
+    )
+    return snap.data().count
+  })
+}
+
+export async function countOrdersByPaymentStatusIn(
+  statuses: readonly OrderDoc['paymentStatus'][],
+): Promise<number> {
+  if (statuses.length === 0) return 0
+  return runFirestoreOp(async () => {
+    const snap = await getCountFromServer(
+      query(typedCollection<OrderDoc>('orders'), where('paymentStatus', 'in', statuses)),
+    )
+    return snap.data().count
   })
 }

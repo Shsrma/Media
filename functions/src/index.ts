@@ -174,3 +174,6 @@ export * from './quotations'
 export * from './orders'
 export * from './payments'
 export * from './reviews'
+
+// ---- Phase 4: seller catalogue/dashboard foundation ----
+export * from './customRequests'

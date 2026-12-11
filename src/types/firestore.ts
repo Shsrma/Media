@@ -43,9 +43,14 @@ export interface CategoryDoc extends WithTimestamps {
 
 export interface MaterialDoc extends WithTimestamps {
   name: string
+  description: string
   unit: 'sheet' | 'sqft' | 'piece'
   costPerUnitPaise: number
+  /** e.g. ['3mm', '5mm', '6mm'] — free-form so the seller can add new materials/thicknesses without a code change. */
+  thicknesses: string[]
   isActive: boolean
+  /** Seller-only context, never shown to customers. */
+  internalNotes: string
 }
 
 export interface ProductDoc extends WithTimestamps {
@@ -57,9 +62,14 @@ export interface ProductDoc extends WithTimestamps {
   basePricePaise: number
   type: 'catalogue' | 'custom_template'
   materialsAvailable: string[]
+  /** Free-form thickness labels (e.g. ['3mm', '5mm']) independent of the materials collection — a product may offer a subset. */
+  thicknessOptions: string[]
+  dimensions: { widthCm: number | null; heightCm: number | null; depthCm: number | null; notes: string } | null
   customizable: boolean
   variantOptions: { name: string; values: string[] }[] | null
   stockQty: number | null
+  availabilityStatus: 'in_stock' | 'made_to_order' | 'out_of_stock'
+  isFeatured: boolean
   ratingAvg: number
   ratingCount: number
   isActive: boolean
@@ -71,6 +81,8 @@ export interface CustomRequestDoc extends WithTimestamps {
   description: string
   dimensions: { widthCm: number; heightCm: number; depthCm: number; notes: string }
   categoryId: string | null
+  /** Free-text material preference (e.g. "Acrylic 5mm") — not a hard ref, the customer may not know the exact catalogue material. */
+  materialPreference: string | null
   attachments: {
     storagePath: string
     fileName: string

@@ -93,6 +93,15 @@ service firebase.storage {
       allow write: if isSeller() && isValidImage();
     }
 
+    // ---------- Category images ----------
+    // Public catalogue browsing shows category images; only seller/admin may
+    // upload. Same shape as /catalogue — kept as its own path family so a
+    // future lifecycle/retention change to one never touches the other.
+    match /categories/{categoryId}/{fileName} {
+      allow read: if true;
+      allow write: if isSeller() && isValidImage();
+    }
+
     // ---------- default deny ----------
     match /{allPaths=**} {
       allow read, write: if false;

@@ -1,0 +1,495 @@
+import { useEffect, useMemo, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { doc } from 'firebase/firestore'
+import { Eye, EyeOff, Save } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Textarea } from '@/components/ui/textarea'
+import { Select } from '@/components/ui/select'
+import { Label } from '@/components/ui/label'
+import { Checkbox } from '@/components/ui/checkbox'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Alert } from '@/components/ui/alert'
+import { ProductImageUploader } from '@/features/products/ProductImageUploader'
+import { useToast } from '@/hooks/useToast'
+import { getPublicFileUrl } from '@/lib/firebase-storage'
+import { typedCollection } from '@/lib/firebase-firestore'
+import { createProductWithId, updateProduct } from '@/lib/repositories/products'
+import { listAllCategoriesForSeller } from '@/lib/repositories/categories'
+import { listAllMaterials } from '@/lib/repositories/materials'
+import { slugify, validateProductForm, type ProductFormErrors } from '@/lib/validation/productValidation'
+import type { CategoryDoc, MaterialDoc, ProductDoc } from '@/types/firestore'
+
+export interface ProductFormProps {
+  mode: 'create' | 'edit'
+  initialProduct?: ProductDoc & { id: string }
+}
+
+type FormState = Omit<ProductDoc, 'createdAt' | 'updatedAt' | 'ratingAvg' | 'ratingCount'>
+
+function emptyForm(): FormState {
+  return {
+    title: '',
+    slug: '',
+    description: '',
+    categoryId: '',
+    images: [],
+    basePricePaise: 0,
+    type: 'catalogue',
+    materialsAvailable: [],
+    thicknessOptions: [],
+    dimensions: null,
+    customizable: false,
+    variantOptions: null,
+    stockQty: null,
+    availabilityStatus: 'in_stock',
+    isFeatured: false,
+    isActive: false,
+  }
+}
+
+export function ProductForm({ mode, initialProduct }: ProductFormProps) {
+  const navigate = useNavigate()
+  const { showToast } = useToast()
+
+  const [form, setForm] = useState<FormState>(() =>
+    initialProduct
+      ? {
+          title: initialProduct.title,
+          slug: initialProduct.slug,
+          description: initialProduct.description,
+          categoryId: initialProduct.categoryId,
+          images: initialProduct.images,
+          basePricePaise: initialProduct.basePricePaise,
+          type: initialProduct.type,
+          materialsAvailable: initialProduct.materialsAvailable,
+          thicknessOptions: initialProduct.thicknessOptions ?? [],
+          dimensions: initialProduct.dimensions ?? null,
+          customizable: initialProduct.customizable,
+          variantOptions: initialProduct.variantOptions,
+          stockQty: initialProduct.stockQty,
+          availabilityStatus: initialProduct.availabilityStatus ?? 'in_stock',
+          isFeatured: initialProduct.isFeatured ?? false,
+          isActive: initialProduct.isActive,
+        }
+      : emptyForm(),
+  )
+  const [slugTouched, setSlugTouched] = useState(mode === 'edit')
+  const [errors, setErrors] = useState<ProductFormErrors>({})
+  const [saving, setSaving] = useState(false)
+  const [showPreview, setShowPreview] = useState(false)
+
+  const [categories, setCategories] = useState<(CategoryDoc & { id: string })[] | null>(null)
+  const [materials, setMaterials] = useState<(MaterialDoc & { id: string })[] | null>(null)
+  const [loadError, setLoadError] = useState<string | null>(null)
+
+  const [newProductId] = useState<string>(() => initialProduct?.id ?? doc(typedCollection<ProductDoc>('products')).id)
+
+  useEffect(() => {
+    let active = true
+    Promise.all([listAllCategoriesForSeller(), listAllMaterials()])
+      .then(([cats, mats]) => {
+        if (!active) return
+        setCategories(cats)
+        setMaterials(mats)
+      })
+      .catch((error: unknown) => {
+        if (!active) return
+        setLoadError(error instanceof Error ? error.message : 'Failed to load categories/materials.')
+      })
+    return () => {
+      active = false
+    }
+  }, [])
+
+  function setField<K extends keyof FormState>(key: K, value: FormState[K]) {
+    setForm((prev) => ({ ...prev, [key]: value }))
+  }
+
+  function handleTitleChange(value: string) {
+    setField('title', value)
+    if (!slugTouched) {
+      setField('slug', slugify(value))
+    }
+  }
+
+  function toggleMaterial(materialId: string) {
+    setField(
+      'materialsAvailable',
+      form.materialsAvailable.includes(materialId)
+        ? form.materialsAvailable.filter((id) => id !== materialId)
+        : [...form.materialsAvailable, materialId],
+    )
+  }
+
+  const priceRupees = form.basePricePaise ? (form.basePricePaise / 100).toString() : ''
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault()
+
+    const validation = validateProductForm({
+      title: form.title,
+      slug: form.slug,
+      categoryId: form.categoryId,
+      description: form.description,
+      basePricePaise: form.basePricePaise,
+      stockQty: form.stockQty,
+    })
+    setErrors(validation)
+    if (Object.keys(validation).length > 0) {
+      showToast({ variant: 'error', title: 'Fix the highlighted fields before saving.' })
+      return
+    }
+
+    setSaving(true)
+    try {
+      if (mode === 'create') {
+        const id = newProductId
+        await createProductWithId(id, { ...form, ratingAvg: 0, ratingCount: 0 })
+        showToast({ variant: 'success', title: 'Product created.' })
+        navigate(`/seller/products/${id}/edit`)
+      } else if (initialProduct) {
+        await updateProduct(initialProduct.id, form)
+        showToast({ variant: 'success', title: 'Product saved.' })
+      }
+    } catch (error) {
+      showToast({
+        variant: 'error',
+        title: 'Could not save product',
+        description: error instanceof Error ? error.message : 'Unknown error.',
+      })
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const selectedCategoryName = useMemo(
+    () => categories?.find((c) => c.id === form.categoryId)?.name ?? '',
+    [categories, form.categoryId],
+  )
+
+  if (loadError) {
+    return <Alert variant="error">{loadError}</Alert>
+  }
+
+  return (
+    <form onSubmit={handleSubmit} className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_360px]">
+      <div className="space-y-6">
+        <Card>
+          <CardHeader>
+            <CardTitle>Basic details</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div>
+              <Label htmlFor="title">Product name</Label>
+              <Input id="title" value={form.title} onChange={(e) => handleTitleChange(e.target.value)} />
+              {errors.title && <p className="mt-1 text-xs text-red-500">{errors.title}</p>}
+            </div>
+            <div>
+              <Label htmlFor="slug">Slug</Label>
+              <Input
+                id="slug"
+                value={form.slug}
+                onChange={(e) => {
+                  setSlugTouched(true)
+                  setField('slug', e.target.value)
+                }}
+              />
+              {errors.slug && <p className="mt-1 text-xs text-red-500">{errors.slug}</p>}
+            </div>
+            <div>
+              <Label htmlFor="category">Category</Label>
+              {categories === null ? (
+                <p className="text-sm text-muted-foreground">Loading categories…</p>
+              ) : categories.length === 0 ? (
+                <Alert variant="info">
+                  No categories yet. <a href="/seller/categories" className="underline">Create one first.</a>
+                </Alert>
+              ) : (
+                <Select id="category" value={form.categoryId} onChange={(e) => setField('categoryId', e.target.value)}>
+                  <option value="">Select a category…</option>
+                  {categories.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                      {!c.isActive ? ' (archived)' : ''}
+                    </option>
+                  ))}
+                </Select>
+              )}
+              {errors.categoryId && <p className="mt-1 text-xs text-red-500">{errors.categoryId}</p>}
+            </div>
+            <div>
+              <Label htmlFor="description">Description</Label>
+              <Textarea id="description" value={form.description} onChange={(e) => setField('description', e.target.value)} />
+              {errors.description && <p className="mt-1 text-xs text-red-500">{errors.description}</p>}
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Pricing &amp; inventory</CardTitle>
+          </CardHeader>
+          <CardContent className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+              <Label htmlFor="price">Base price (₹)</Label>
+              <Input
+                id="price"
+                type="number"
+                min="0"
+                step="0.01"
+                value={priceRupees}
+                onChange={(e) => setField('basePricePaise', e.target.value ? Math.round(Number(e.target.value) * 100) : 0)}
+              />
+              {errors.basePricePaise && <p className="mt-1 text-xs text-red-500">{errors.basePricePaise}</p>}
+            </div>
+            <div>
+              <Label htmlFor="stock">Inventory quantity</Label>
+              <Input
+                id="stock"
+                type="number"
+                min="0"
+                placeholder="Leave blank for made-to-order"
+                value={form.stockQty ?? ''}
+                onChange={(e) => setField('stockQty', e.target.value ? Number(e.target.value) : null)}
+              />
+              {errors.stockQty && <p className="mt-1 text-xs text-red-500">{errors.stockQty}</p>}
+            </div>
+            <div>
+              <Label htmlFor="availability">Availability status</Label>
+              <Select
+                id="availability"
+                value={form.availabilityStatus}
+                onChange={(e) => setField('availabilityStatus', e.target.value as FormState['availabilityStatus'])}
+              >
+                <option value="in_stock">In stock</option>
+                <option value="made_to_order">Made to order</option>
+                <option value="out_of_stock">Out of stock</option>
+              </Select>
+            </div>
+            <div>
+              <Label htmlFor="thickness">Thickness options (comma separated)</Label>
+              <Input
+                id="thickness"
+                placeholder="3mm, 5mm, 6mm"
+                value={form.thicknessOptions.join(', ')}
+                onChange={(e) =>
+                  setField(
+                    'thicknessOptions',
+                    e.target.value
+                      .split(',')
+                      .map((s) => s.trim())
+                      .filter(Boolean),
+                  )
+                }
+              />
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Materials</CardTitle>
+          </CardHeader>
+          <CardContent>
+            {materials === null ? (
+              <p className="text-sm text-muted-foreground">Loading materials…</p>
+            ) : materials.length === 0 ? (
+              <Alert variant="info">
+                No materials yet. <a href="/seller/materials" className="underline">Add one first.</a>
+              </Alert>
+            ) : (
+              <div className="flex flex-wrap gap-3">
+                {materials.map((m) => (
+                  <label key={m.id} className="flex items-center gap-2 text-sm">
+                    <Checkbox checked={form.materialsAvailable.includes(m.id)} onChange={() => toggleMaterial(m.id)} />
+                    {m.name}
+                    {!m.isActive && <span className="text-xs text-muted-foreground">(archived)</span>}
+                  </label>
+                ))}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Dimensions</CardTitle>
+          </CardHeader>
+          <CardContent className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            {(['widthCm', 'heightCm', 'depthCm'] as const).map((dim) => (
+              <div key={dim}>
+                <Label htmlFor={dim}>{dim.replace('Cm', '')} (cm)</Label>
+                <Input
+                  id={dim}
+                  type="number"
+                  min="0"
+                  value={form.dimensions?.[dim] ?? ''}
+                  onChange={(e) =>
+                    setField('dimensions', {
+                      widthCm: form.dimensions?.widthCm ?? null,
+                      heightCm: form.dimensions?.heightCm ?? null,
+                      depthCm: form.dimensions?.depthCm ?? null,
+                      notes: form.dimensions?.notes ?? '',
+                      [dim]: e.target.value ? Number(e.target.value) : null,
+                    })
+                  }
+                />
+              </div>
+            ))}
+            <div className="sm:col-span-3">
+              <Label htmlFor="dim-notes">Dimension notes</Label>
+              <Input
+                id="dim-notes"
+                value={form.dimensions?.notes ?? ''}
+                onChange={(e) =>
+                  setField('dimensions', {
+                    widthCm: form.dimensions?.widthCm ?? null,
+                    heightCm: form.dimensions?.heightCm ?? null,
+                    depthCm: form.dimensions?.depthCm ?? null,
+                    notes: e.target.value,
+                  })
+                }
+              />
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Variants</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <label className="flex items-center gap-2 text-sm">
+              <Checkbox checked={form.customizable} onChange={(e) => setField('customizable', e.target.checked)} />
+              Customers can customize this product at order time
+            </label>
+            {(form.variantOptions ?? []).map((variant, idx) => (
+              <div key={idx} className="flex flex-col gap-2 rounded-lg border border-border p-3 sm:flex-row sm:items-center">
+                <Input
+                  placeholder="Option name (e.g. Size)"
+                  value={variant.name}
+                  onChange={(e) => {
+                    const next = [...(form.variantOptions ?? [])]
+                    next[idx] = { ...next[idx], name: e.target.value }
+                    setField('variantOptions', next)
+                  }}
+                  className="sm:w-48"
+                />
+                <Input
+                  placeholder="Values, comma separated (e.g. 6in, 8in)"
+                  value={variant.values.join(', ')}
+                  onChange={(e) => {
+                    const next = [...(form.variantOptions ?? [])]
+                    next[idx] = {
+                      ...next[idx],
+                      values: e.target.value.split(',').map((v) => v.trim()).filter(Boolean),
+                    }
+                    setField('variantOptions', next)
+                  }}
+                />
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    const next = (form.variantOptions ?? []).filter((_, i) => i !== idx)
+                    setField('variantOptions', next.length > 0 ? next : null)
+                  }}
+                >
+                  Remove
+                </Button>
+              </div>
+            ))}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setField('variantOptions', [...(form.variantOptions ?? []), { name: '', values: [] }])}
+            >
+              Add variant option
+            </Button>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Images</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <ProductImageUploader
+              productId={newProductId}
+              images={form.images}
+              onChange={(images) => setField('images', images)}
+            />
+          </CardContent>
+        </Card>
+      </div>
+
+      <div className="space-y-4 lg:sticky lg:top-20 lg:self-start">
+        <Card>
+          <CardHeader>
+            <CardTitle>Publish</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <label className="flex items-center gap-2 text-sm">
+              <Checkbox checked={form.isActive} onChange={(e) => setField('isActive', e.target.checked)} />
+              Visible to customers (published)
+            </label>
+            <label className="flex items-center gap-2 text-sm">
+              <Checkbox checked={form.isFeatured} onChange={(e) => setField('isFeatured', e.target.checked)} />
+              Featured product
+            </label>
+            <Button type="button" variant="outline" className="w-full" onClick={() => setShowPreview((v) => !v)}>
+              {showPreview ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              {showPreview ? 'Hide preview' : 'Preview'}
+            </Button>
+            <Button type="submit" className="w-full" loading={saving}>
+              <Save className="h-4 w-4" />
+              {mode === 'create' ? 'Create product' : 'Save changes'}
+            </Button>
+          </CardContent>
+        </Card>
+
+        {showPreview && (
+          <Card>
+            <CardHeader>
+              <CardTitle>Customer preview</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-2">
+              <div className="aspect-square overflow-hidden rounded-lg bg-muted">
+                {form.images[0] ? (
+                  <ProductPreviewImage path={form.images[0]} />
+                ) : (
+                  <div className="flex h-full items-center justify-center text-xs text-muted-foreground">No image yet</div>
+                )}
+              </div>
+              <p className="font-medium">{form.title || 'Untitled product'}</p>
+              <p className="text-xs text-muted-foreground">{selectedCategoryName || 'No category'}</p>
+              <p className="text-sm font-semibold text-primary">
+                ₹{form.basePricePaise ? (form.basePricePaise / 100).toFixed(2) : '0.00'}
+              </p>
+              <p className="line-clamp-3 text-xs text-muted-foreground">{form.description || 'No description yet.'}</p>
+              {!form.isActive && <Alert variant="info">Draft — not visible to customers until published.</Alert>}
+            </CardContent>
+          </Card>
+        )}
+      </div>
+    </form>
+  )
+}
+
+function ProductPreviewImage({ path }: { path: string }) {
+  const [url, setUrl] = useState<string | null>(null)
+  useEffect(() => {
+    let active = true
+    getPublicFileUrl(path).then((resolved) => {
+      if (active) setUrl(resolved)
+    })
+    return () => {
+      active = false
+    }
+  }, [path])
+  if (!url) return null
+  return <img src={url} alt="" className="h-full w-full object-cover" />
+}

@@ -70,6 +70,29 @@ describe('catalogue/{productId}/... — public read, seller-only write', () => {
   })
 })
 
+describe('categories/{categoryId}/... — public read, seller-only write', () => {
+  it('a customer cannot upload to the category image path', async () => {
+    const customerA = testEnv.authenticatedContext('customerA', { role: 'customer' }).storage()
+    await assertFails(
+      customerA.ref('categories/cat1/hero.png').put(PNG_BYTES, { contentType: 'image/png' } as never),
+    )
+  })
+
+  it('an authorized seller can upload a category image', async () => {
+    const seller = testEnv.authenticatedContext('sellerA', { role: 'seller' }).storage()
+    await assertSucceeds(
+      seller.ref('categories/cat1/hero.png').put(PNG_BYTES, { contentType: 'image/png' } as never),
+    )
+  })
+
+  it('anyone can read a category image', async () => {
+    const seller = testEnv.authenticatedContext('sellerA', { role: 'seller' }).storage()
+    await seller.ref('categories/cat1/hero.png').put(PNG_BYTES, { contentType: 'image/png' } as never)
+    const guest = testEnv.unauthenticatedContext().storage()
+    await assertSucceeds(guest.ref('categories/cat1/hero.png').getDownloadURL())
+  })
+})
+
 describe('reviews-public/{reviewId}/... — only Function-written, never client-written', () => {
   it('10. no client — not even the review\'s own author or a seller — can publish a review photo directly', async () => {
     const customerA = testEnv.authenticatedContext('customerA', { role: 'customer' }).storage()

@@ -111,4 +111,15 @@ export const updateUserRoleFn = httpsCallable<
   { ok: true; previousRole: string; newRole: string }
 >(functions, 'updateUserRole')
 
+export interface UpdateCustomRequestStatusInput {
+  requestId: string
+  newStatus: 'under_review' | 'rejected'
+  note?: string
+}
+
+export const updateCustomRequestStatusFn = httpsCallable<
+  UpdateCustomRequestStatusInput,
+  { ok: true; previousStatus: string; newStatus: string }
+>(functions, 'updateCustomRequestStatus')
+
 export type { QuotationCostBreakdown }

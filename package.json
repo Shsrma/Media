@@ -11,9 +11,10 @@
     "emulators": "firebase emulators:start --project demo-shree-creation",
     "emulators:export": "firebase emulators:start --project demo-shree-creation --export-on-exit=./emulator-data",
     "emulators:import": "firebase emulators:start --project demo-shree-creation --import=./emulator-data",
+    "test:unit": "vitest run tests/unit",
     "test:rules": "firebase emulators:exec --only firestore,storage --project demo-shree-creation \"vitest run tests/rules\"",
     "test:integration": "npm --prefix functions run build && firebase emulators:exec --only auth,firestore,storage,functions --project demo-shree-creation \"vitest run tests/integration\"",
-    "test:all": "npm run lint && npm run build && npm run test:rules && npm run test:integration"
+    "test:all": "npm run lint && npm run build && npm run test:unit && npm run test:rules && npm run test:integration"
   },
   "dependencies": {
     "class-variance-authority": "^0.7.1",

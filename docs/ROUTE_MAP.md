@@ -34,16 +34,25 @@ access of tiers to its left unless noted).
 
 ## Seller (prefix `/seller`)
 
+Built in Phase 4 (see `docs/PROGRESS.md`): `/seller`, `/seller/products`,
+`/seller/products/new`, `/seller/products/:id/edit`, `/seller/categories`,
+`/seller/materials`, `/seller/custom-requests`, `/seller/custom-requests/:id`
+all exist and render real Firestore data. All share a common
+`SellerLayout` (desktop sidebar, mobile bottom nav, theme toggle). Not yet
+built (later phases): `/seller/inventory`, `/seller/quotations*`,
+`/seller/orders*`, `/seller/returns`, `/seller/reviews`, `/seller/coupons`,
+`/seller/reports`.
+
 | Path | Page |
 |---|---|
-| `/seller` | Dashboard overview (orders needing action, pending quotations, low stock) |
-| `/seller/products` | Product list + create/edit |
-| `/seller/products/new`, `/seller/products/:id/edit` | Catalogue image workflow |
-| `/seller/categories` | Category CRUD |
-| `/seller/materials` | Material CRUD |
-| `/seller/inventory` | Inventory levels |
-| `/seller/custom-requests` | Incoming custom request queue |
-| `/seller/custom-requests/:id` | Review request, draft quotation |
+| `/seller` | Dashboard overview — 8 real-data stat cards (products, custom requests, quotations, orders, payments), loading/error/empty states |
+| `/seller/products` | Product list: search, category/availability filters, client-side pagination, archive/restore |
+| `/seller/products/new`, `/seller/products/:id/edit` | Full product form (pricing, materials, thickness, dimensions, variants, inventory, availability, featured flag, multi-image upload with preview/progress/removal, live preview panel) |
+| `/seller/categories` | Category CRUD dialog, archive/restore, display order, product-count warning before archiving |
+| `/seller/materials` | Material CRUD dialog (name, description, thicknesses, unit, cost, internal notes, availability) — open-ended, no hardcoded material list |
+| `/seller/inventory` | Not yet built (later phase; `stockQty`/`availabilityStatus` are managed per-product on the product form for now) |
+| `/seller/custom-requests` | Incoming custom request queue: search by title, filter by status |
+| `/seller/custom-requests/:id` | Request detail: customer info, dimensions/material preference, private attachment previews (short-lived object URLs, never public), status change via the `updateCustomRequestStatus` Cloud Function |
 | `/seller/quotations` | All quotations |
 | `/seller/quotations/:id/edit` | Quotation editor / revision |
 | `/seller/orders` | Order list + filters by status |

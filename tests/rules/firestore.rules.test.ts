@@ -322,3 +322,109 @@ describe('reviews/{id} — purchase-gated creation, moderation-gated visibility'
     await assertFails(customerB.collection('reviews').doc('reviewA').update({ moderationStatus: 'approved' }))
   })
 })
+
+describe('categories/{id} — seller-managed catalogue reference data', () => {
+  it('seller can create a category', async () => {
+    const seller = testEnv.authenticatedContext('sellerA', { role: 'seller' }).firestore()
+    await assertSucceeds(
+      seller.collection('categories').doc('catAcrylic').set({
+        name: 'Acrylic Products',
+        slug: 'acrylic-products',
+        description: '',
+        imageUrl: '',
+        parentId: null,
+        sortOrder: 0,
+        isActive: true,
+      }),
+    )
+  })
+
+  it('customer cannot create a category', async () => {
+    const customerA = testEnv.authenticatedContext('customerA', { role: 'customer' }).firestore()
+    await assertFails(
+      customerA.collection('categories').doc('catFake').set({ name: 'Fake', slug: 'fake', isActive: true }),
+    )
+  })
+
+  it('customer cannot archive (write) an existing category', async () => {
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await context.firestore().collection('categories').doc('catMdf').set({
+        name: 'MDF Products',
+        slug: 'mdf-products',
+        isActive: true,
+        sortOrder: 1,
+      })
+    })
+    const customerA = testEnv.authenticatedContext('customerA', { role: 'customer' }).firestore()
+    await assertFails(customerA.collection('categories').doc('catMdf').update({ isActive: false }))
+  })
+
+  it('seller can archive and restore a category', async () => {
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await context.firestore().collection('categories').doc('catMdf2').set({
+        name: 'MDF Products',
+        slug: 'mdf-products-2',
+        isActive: true,
+        sortOrder: 2,
+      })
+    })
+    const seller = testEnv.authenticatedContext('sellerA', { role: 'seller' }).firestore()
+    await assertSucceeds(seller.collection('categories').doc('catMdf2').update({ isActive: false }))
+    await assertSucceeds(seller.collection('categories').doc('catMdf2').update({ isActive: true }))
+  })
+
+  it('guest cannot read an archived category', async () => {
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await context.firestore().collection('categories').doc('catArchived').set({
+        name: 'Archived',
+        slug: 'archived',
+        isActive: false,
+        sortOrder: 3,
+      })
+    })
+    const guest = testEnv.unauthenticatedContext().firestore()
+    await assertFails(guest.collection('categories').doc('catArchived').get())
+  })
+})
+
+describe('materials/{id} — seller/admin-only, no customer access at all', () => {
+  it('seller can create a material', async () => {
+    const seller = testEnv.authenticatedContext('sellerA', { role: 'seller' }).firestore()
+    await assertSucceeds(
+      seller.collection('materials').doc('matAcrylic').set({
+        name: 'Acrylic',
+        description: '',
+        unit: 'sheet',
+        costPerUnitPaise: 15000,
+        thicknesses: ['3mm', '5mm'],
+        isActive: true,
+        internalNotes: '',
+      }),
+    )
+  })
+
+  it('customer cannot read any material', async () => {
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await context.firestore().collection('materials').doc('matMdf').set({ name: 'MDF', isActive: true })
+    })
+    const customerA = testEnv.authenticatedContext('customerA', { role: 'customer' }).firestore()
+    await assertFails(customerA.collection('materials').doc('matMdf').get())
+  })
+
+  it('customer cannot create a material', async () => {
+    const customerA = testEnv.authenticatedContext('customerA', { role: 'customer' }).firestore()
+    await assertFails(customerA.collection('materials').doc('matFake').set({ name: 'Fake', isActive: true }))
+  })
+})
+
+describe('customRequests/{id} — status is seller/admin writable, never by another customer', () => {
+  it('seller can update a custom request status', async () => {
+    const seller = testEnv.authenticatedContext('sellerA', { role: 'seller' }).firestore()
+    await assertSucceeds(seller.collection('customRequests').doc('reqA').update({ status: 'under_review' }))
+  })
+
+  it('a different customer cannot update someone else\'s custom request', async () => {
+    const customerB = testEnv.authenticatedContext('customerB', { role: 'customer' }).firestore()
+    await assertFails(customerB.collection('customRequests').doc('reqA').update({ status: 'under_review' }))
+  })
+})

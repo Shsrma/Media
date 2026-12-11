@@ -56,6 +56,7 @@ export const storagePaths = {
   pendingReviewPhoto: (reviewId: string, fileName: string) => `reviews/${reviewId}/${fileName}`,
   approvedReviewPhoto: (reviewId: string, fileName: string) => `reviews-public/${reviewId}/${fileName}`,
   catalogueImage: (productId: string, fileName: string) => `catalogue/${productId}/${fileName}`,
+  categoryImage: (categoryId: string, fileName: string) => `categories/${categoryId}/${fileName}`,
 }
 
 export interface UploadHandle {
