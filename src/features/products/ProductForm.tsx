@@ -10,10 +10,12 @@ import { Label } from '@/components/ui/label'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Alert } from '@/components/ui/alert'
+import { CommaListInput } from '@/components/ui/comma-list-input'
 import { ProductImageUploader } from '@/features/products/ProductImageUploader'
 import { useToast } from '@/hooks/useToast'
-import { getPublicFileUrl } from '@/lib/firebase-storage'
+import { deleteFile, getPublicFileUrl } from '@/lib/firebase-storage'
 import { typedCollection } from '@/lib/firebase-firestore'
+import { createPendingDeletionQueue } from '@/lib/pendingDeletionQueue'
 import { createProductWithId, updateProduct } from '@/lib/repositories/products'
 import { listAllCategoriesForSeller } from '@/lib/repositories/categories'
 import { listAllMaterials } from '@/lib/repositories/materials'
@@ -85,6 +87,14 @@ export function ProductForm({ mode, initialProduct }: ProductFormProps) {
 
   const [newProductId] = useState<string>(() => initialProduct?.id ?? doc(typedCollection<ProductDoc>('products')).id)
 
+  // Images the seller removed from the list during this editing session.
+  // The Storage object is deliberately NOT deleted at removal time (see
+  // ProductImageUploader's onImageQueuedForRemoval) — only flushed here
+  // once the product save that follows actually succeeds, so an abandoned
+  // edit (navigate away, save fails) never deletes a file the live
+  // product still points at.
+  const [pendingDeletions] = useState(() => createPendingDeletionQueue())
+
   useEffect(() => {
     let active = true
     Promise.all([listAllCategoriesForSeller(), listAllMaterials()])
@@ -147,20 +157,33 @@ export function ProductForm({ mode, initialProduct }: ProductFormProps) {
         const id = newProductId
         await createProductWithId(id, { ...form, ratingAvg: 0, ratingCount: 0 })
         showToast({ variant: 'success', title: 'Product created.' })
+        await flushPendingDeletions()
         navigate(`/seller/products/${id}/edit`)
       } else if (initialProduct) {
         await updateProduct(initialProduct.id, form)
         showToast({ variant: 'success', title: 'Product saved.' })
+        await flushPendingDeletions()
       }
     } catch (error) {
       showToast({
         variant: 'error',
         title: 'Could not save product',
-        description: error instanceof Error ? error.message : 'Unknown error.',
+        description: error instanceof Error ? error.message : 'Unknown error. Your previous images were left untouched.',
       })
     } finally {
       setSaving(false)
     }
+  }
+
+  /**
+   * Deletes every image the seller removed during this session — called
+   * ONLY after createProductWithId/updateProduct above has already
+   * succeeded. A failure to delete one of these (e.g. already gone) is a
+   * harmless orphan, not a user-facing error — the product's own saved
+   * `images` list is already correct regardless.
+   */
+  async function flushPendingDeletions() {
+    await pendingDeletions.flush(deleteFile)
   }
 
   const selectedCategoryName = useMemo(
@@ -269,19 +292,11 @@ export function ProductForm({ mode, initialProduct }: ProductFormProps) {
             </div>
             <div>
               <Label htmlFor="thickness">Thickness options (comma separated)</Label>
-              <Input
+              <CommaListInput
                 id="thickness"
                 placeholder="3mm, 5mm, 6mm"
-                value={form.thicknessOptions.join(', ')}
-                onChange={(e) =>
-                  setField(
-                    'thicknessOptions',
-                    e.target.value
-                      .split(',')
-                      .map((s) => s.trim())
-                      .filter(Boolean),
-                  )
-                }
+                value={form.thicknessOptions}
+                onChange={(values) => setField('thicknessOptions', values)}
               />
             </div>
           </CardContent>
@@ -376,15 +391,12 @@ export function ProductForm({ mode, initialProduct }: ProductFormProps) {
                   }}
                   className="sm:w-48"
                 />
-                <Input
+                <CommaListInput
                   placeholder="Values, comma separated (e.g. 6in, 8in)"
-                  value={variant.values.join(', ')}
-                  onChange={(e) => {
+                  value={variant.values}
+                  onChange={(values) => {
                     const next = [...(form.variantOptions ?? [])]
-                    next[idx] = {
-                      ...next[idx],
-                      values: e.target.value.split(',').map((v) => v.trim()).filter(Boolean),
-                    }
+                    next[idx] = { ...next[idx], values }
                     setField('variantOptions', next)
                   }}
                 />
@@ -420,7 +432,8 @@ export function ProductForm({ mode, initialProduct }: ProductFormProps) {
             <ProductImageUploader
               productId={newProductId}
               images={form.images}
-              onChange={(images) => setField('images', images)}
+              onChange={(update) => setForm((prev) => ({ ...prev, images: update(prev.images) }))}
+              onImageQueuedForRemoval={(path) => pendingDeletions.queue(path)}
             />
           </CardContent>
         </Card>

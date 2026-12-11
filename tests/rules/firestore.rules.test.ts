@@ -45,6 +45,8 @@ beforeEach(async () => {
       customerId: 'customerA',
       status: 'submitted',
       title: 'Custom LED sign',
+      quotationId: null,
+      createdAt: new Date('2026-01-01T00:00:00Z'),
     })
 
     await db.collection('quotations').doc('quoteA').set({
@@ -426,5 +428,57 @@ describe('customRequests/{id} — status is seller/admin writable, never by anot
   it('a different customer cannot update someone else\'s custom request', async () => {
     const customerB = testEnv.authenticatedContext('customerB', { role: 'customer' }).firestore()
     await assertFails(customerB.collection('customRequests').doc('reqA').update({ status: 'under_review' }))
+  })
+})
+
+describe('customRequests/{id} — SEC-01: the owning customer cannot self-advance their own request', () => {
+  it('1. owner cannot change status to under_review directly', async () => {
+    const customerA = testEnv.authenticatedContext('customerA', { role: 'customer' }).firestore()
+    await assertFails(customerA.collection('customRequests').doc('reqA').update({ status: 'under_review' }))
+  })
+
+  it('2. owner cannot change status to quoted directly', async () => {
+    const customerA = testEnv.authenticatedContext('customerA', { role: 'customer' }).firestore()
+    await assertFails(customerA.collection('customRequests').doc('reqA').update({ status: 'quoted' }))
+  })
+
+  it('3. owner cannot change status to converted directly', async () => {
+    const customerA = testEnv.authenticatedContext('customerA', { role: 'customer' }).firestore()
+    await assertFails(customerA.collection('customRequests').doc('reqA').update({ status: 'converted' }))
+  })
+
+  it('4. owner cannot add/replace quotationId', async () => {
+    const customerA = testEnv.authenticatedContext('customerA', { role: 'customer' }).firestore()
+    await assertFails(customerA.collection('customRequests').doc('reqA').update({ quotationId: 'forged-quote' }))
+  })
+
+  it('5. owner cannot change customerId (reassign the request to themselves again is a no-op, to someone else is denied)', async () => {
+    const customerA = testEnv.authenticatedContext('customerA', { role: 'customer' }).firestore()
+    await assertFails(customerA.collection('customRequests').doc('reqA').update({ customerId: 'customerB' }))
+  })
+
+  it('6. owner cannot change createdAt', async () => {
+    const customerA = testEnv.authenticatedContext('customerA', { role: 'customer' }).firestore()
+    await assertFails(
+      customerA.collection('customRequests').doc('reqA').update({ createdAt: new Date('2030-01-01T00:00:00Z') }),
+    )
+  })
+
+  it('owner CAN still edit legitimate content fields while submitted (title, description, materialPreference)', async () => {
+    const customerA = testEnv.authenticatedContext('customerA', { role: 'customer' }).firestore()
+    await assertSucceeds(
+      customerA.collection('customRequests').doc('reqA').update({
+        title: 'Updated title',
+        description: 'More detail about the design',
+        materialPreference: 'Acrylic 5mm',
+      }),
+    )
+  })
+
+  it('owner cannot smuggle a status change alongside an otherwise-legitimate field edit', async () => {
+    const customerA = testEnv.authenticatedContext('customerA', { role: 'customer' }).firestore()
+    await assertFails(
+      customerA.collection('customRequests').doc('reqA').update({ title: 'Sneaky edit', status: 'quoted' }),
+    )
   })
 })

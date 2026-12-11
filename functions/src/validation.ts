@@ -1,4 +1,5 @@
 import { HttpsError } from 'firebase-functions/v2/https'
+import { checkReviewOwnedStoragePath } from './reviewPhotoPath'
 
 /** Non-negative integer paise amount — the only numeric money shape trusted server-side. */
 export function requirePaise(value: unknown, fieldName: string): number {
@@ -24,6 +25,19 @@ export function requireNonEmptyString(value: unknown, fieldName: string): string
 
 export function optionalString(value: unknown): string | null {
   return typeof value === 'string' && value.trim().length > 0 ? value : null
+}
+
+/**
+ * Throwing wrapper around the pure `checkReviewOwnedStoragePath` check (see
+ * reviewPhotoPath.ts) for use inside moderateReview. Never trust
+ * `photo.storagePath` as supplied by the client beyond this check.
+ */
+export function requireReviewOwnedStoragePath(storagePath: unknown, reviewId: string): string {
+  const check = checkReviewOwnedStoragePath(storagePath, reviewId)
+  if (!check.valid) {
+    throw new HttpsError(check.code, check.reason)
+  }
+  return storagePath as string
 }
 
 export interface ShippingAddressInput {

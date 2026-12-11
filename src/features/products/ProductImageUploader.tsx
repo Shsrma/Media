@@ -1,13 +1,24 @@
 import { useEffect, useRef, useState } from 'react'
 import { ImagePlus, Loader2, X } from 'lucide-react'
-import { deleteFile, getPublicFileUrl, storagePaths, uploadFile, validateImageFile } from '@/lib/firebase-storage'
+import { getPublicFileUrl, storagePaths, uploadFile, validateImageFile, type UploadHandle } from '@/lib/firebase-storage'
 import { useToast } from '@/hooks/useToast'
 import { cn } from '@/lib/utils'
 
 interface ProductImageUploaderProps {
   productId: string
   images: string[]
-  onChange: (images: string[]) => void
+  /** A functional updater (like React's setState form) so concurrent upload completions never clobber each other by closing over a stale `images` array. */
+  onChange: (update: (prev: string[]) => string[]) => void
+  /**
+   * Called when the seller removes an existing image from the list. The
+   * Storage object is deliberately NOT deleted here — only the caller
+   * (ProductForm) knows whether the product save that follows actually
+   * succeeds, and a Storage object still referenced by the live product
+   * must never be deleted just because the form was edited and abandoned.
+   * The caller is responsible for deleting these paths only after a
+   * successful save.
+   */
+  onImageQueuedForRemoval: (path: string) => void
 }
 
 interface InFlightUpload {
@@ -24,11 +35,31 @@ interface InFlightUpload {
  * surfaced as an error toast and never added to the product's image list —
  * it is never reported as succeeded.
  */
-export function ProductImageUploader({ productId, images, onChange }: ProductImageUploaderProps) {
+export function ProductImageUploader({ productId, images, onChange, onImageQueuedForRemoval }: ProductImageUploaderProps) {
   const [resolvedUrls, setResolvedUrls] = useState<Record<string, string>>({})
   const [uploads, setUploads] = useState<InFlightUpload[]>([])
   const inputRef = useRef<HTMLInputElement>(null)
+  const mountedRef = useRef(true)
+  const handlesRef = useRef<Map<string, UploadHandle>>(new Map())
   const { showToast } = useToast()
+
+  useEffect(() => {
+    mountedRef.current = true
+    const handles = handlesRef.current
+    return () => {
+      mountedRef.current = false
+      // Cancel every still-in-flight resumable upload on unmount. This is a
+      // real SDK-supported cancel (uploadBytesResumable tasks support
+      // .cancel()) for transfers still in progress; a transfer that has
+      // already fully completed by the time this runs is unaffected (the
+      // .then() below has already fired) — not claimed as a guarantee
+      // either way, just "stop sending bytes if we still can."
+      for (const handle of handles.values()) {
+        handle.cancel()
+      }
+      handles.clear()
+    }
+  }, [])
 
   useEffect(() => {
     let cancelled = false
@@ -60,21 +91,32 @@ export function ProductImageUploader({ productId, images, onChange }: ProductIma
         continue
       }
 
-      const key = `${Date.now()}-${file.name}`
+      const key = `${Date.now()}-${crypto.randomUUID()}`
       const fileName = `${crypto.randomUUID()}-${file.name}`
       const path = storagePaths.catalogueImage(productId, fileName)
 
       setUploads((prev) => [...prev, { key, fileName: file.name, percent: 0 }])
 
       const handle = uploadFile(path, file, (percent) => {
+        if (!mountedRef.current) return
         setUploads((prev) => prev.map((u) => (u.key === key ? { ...u, percent } : u)))
       })
+      handlesRef.current.set(key, handle)
 
       handle.promise
         .then(() => {
-          onChange([...images, path])
+          handlesRef.current.delete(key)
+          if (!mountedRef.current) return
+          // Functional update: always appends onto whatever `images` is at
+          // the moment this specific upload resolves, so two (or more)
+          // concurrent uploads completing out of order can never overwrite
+          // each other's result — each sees the other's already-committed
+          // path in `prev`.
+          onChange((prev) => [...prev, path])
         })
         .catch((error: unknown) => {
+          handlesRef.current.delete(key)
+          if (!mountedRef.current) return
           showToast({
             variant: 'error',
             title: `Upload failed: ${file.name}`,
@@ -82,20 +124,14 @@ export function ProductImageUploader({ productId, images, onChange }: ProductIma
           })
         })
         .finally(() => {
-          setUploads((prev) => prev.filter((u) => u.key !== key))
+          if (mountedRef.current) setUploads((prev) => prev.filter((u) => u.key !== key))
         })
     }
   }
 
-  async function handleRemove(path: string) {
-    onChange(images.filter((p) => p !== path))
-    try {
-      await deleteFile(path)
-    } catch {
-      // Already removed from the product's image list; a dangling Storage
-      // object with no referencing document is a harmless orphan, not a
-      // user-facing failure.
-    }
+  function handleRemove(path: string) {
+    onChange((prev) => prev.filter((p) => p !== path))
+    onImageQueuedForRemoval(path)
   }
 
   return (
@@ -114,7 +150,7 @@ export function ProductImageUploader({ productId, images, onChange }: ProductIma
               type="button"
               onClick={() => handleRemove(path)}
               aria-label="Remove image"
-              className="absolute right-1 top-1 rounded-full bg-black/60 p-1 text-white opacity-0 transition-opacity group-hover:opacity-100"
+              className="absolute right-1 top-1 rounded-full bg-black/60 p-1 text-white opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
             >
               <X className="h-3 w-3" />
             </button>

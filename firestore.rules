@@ -90,11 +90,23 @@ service cloud.firestore {
 
       // Owner may still edit their own request only while it hasn't been
       // picked up yet; once under review only the seller can change it.
+      // The owner may only touch their own content fields — customerId,
+      // status, quotationId, and createdAt must all stay exactly as they
+      // were, so a direct client write can never self-advance the
+      // workflow (e.g. to 'quoted'/'converted') or attach an arbitrary
+      // quotationId. Status transitions are the sole responsibility of
+      // createQuotation / updateCustomRequestStatus (Admin SDK, bypasses
+      // this rule entirely) — see docs/SECURITY_PLAN.md §12.
       allow update: if isSeller()
         || (isSignedIn()
             && resource.data.customerId == request.auth.uid
             && resource.data.status == 'submitted'
-            && request.resource.data.customerId == request.auth.uid);
+            && unchanged('customerId')
+            && unchanged('status')
+            && unchanged('quotationId')
+            && unchanged('createdAt')
+            && request.resource.data.diff(resource.data).affectedKeys()
+                 .hasOnly(['title', 'description', 'dimensions', 'categoryId', 'materialPreference', 'attachments', 'updatedAt']));
 
       allow delete: if false;
     }

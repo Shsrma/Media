@@ -6,7 +6,7 @@ import { writeAuditLog } from './auditLog'
 import { requireRole } from './authHelpers'
 import { createNotification } from './notifications'
 import { REVIEWABLE_ORDER_STATUSES } from './orderStatus'
-import { requireNonEmptyString } from './validation'
+import { requireNonEmptyString, requireReviewOwnedStoragePath } from './validation'
 
 /**
  * Firestore rules already restrict review creation to the order's own
@@ -74,8 +74,20 @@ export const moderateReview = onCall({ region: 'asia-south1' }, async (request) 
   let updatedPhotos = photos
   if (decision === 'approved' && photos.length > 0) {
     const bucket = adminStorage.bucket()
+    // Validate every photo's storagePath actually belongs to THIS review
+    // before copying anything — moderateReview uses the Admin SDK, which
+    // bypasses storage.rules, so a forged storagePath (another customer's
+    // custom-request attachment, another review's photo, path traversal)
+    // would otherwise become publicly readable the moment a seller
+    // approves this review. See docs/GEMINI_REVIEW_PHASE_4.md, SEC-02.
+    const validatedPhotos = photos.map(
+      (photo: { storagePath: string; publicUrl: string | null; status: string }) => ({
+        ...photo,
+        storagePath: requireReviewOwnedStoragePath(photo.storagePath, reviewId),
+      }),
+    )
     updatedPhotos = await Promise.all(
-      photos.map(async (photo: { storagePath: string; publicUrl: string | null; status: string }) => {
+      validatedPhotos.map(async (photo) => {
         const fileName = photo.storagePath.split('/').pop()
         const publicPath = `reviews-public/${reviewId}/${fileName}`
         await bucket.file(photo.storagePath).copy(bucket.file(publicPath))

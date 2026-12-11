@@ -337,6 +337,90 @@ project stays on Spark per standing instruction.
       checkbox); this phase hand-rolled a comparable Tailwind-only
       primitive set instead rather than running the CLI mid-phase.
 
+### Phase 4 — Remediation Batch 1 (post-review fixes)
+
+**Phase 4 is still not marked complete.** An independent review
+(`docs/GEMINI_REVIEW_PHASE_4.md`) found High-severity security and
+data-integrity gaps in the first pass above. This batch fixes exactly six
+of them — EMU-01, SEC-01, SEC-02, FUNC-01, FUNC-02, FUNC-05 — and
+deliberately leaves the rest (FUNC-03/04/06/07/08/09, SEC-03/04/05/06/07,
+A11Y-01, PERF-01) open for a later batch. Full detail, file list, and
+exact test counts per finding: `docs/GEMINI_REVIEW_PHASE_4.md` §"Claude
+Remediation — Batch 1".
+
+- [x] **EMU-01 (fail-closed emulator safety)** — `tests/integration/testAdmin.ts`
+      and `tests/integration/firebase-client-init.test.ts` now refuse to
+      initialize any Firebase SDK (real or Admin) unless
+      `FIRESTORE_EMULATOR_HOST`/`FIREBASE_AUTH_EMULATOR_HOST`
+      (/`FIREBASE_STORAGE_EMULATOR_HOST`) are already set — verified by
+      running both directly with `npx vitest run ...` with no emulator
+      started, and both failed closed immediately with a clear message,
+      before any Firebase call. New committed `.env.test` (dummy
+      emulator-only values, matching `docs/FIREBASE_SETUP.md` exactly, no
+      secrets) now overrides `.env.local` for every `vitest run`, so test
+      runs no longer read the real `shree-creation-2e768` project id at
+      all — confirmed by grepping a fresh `firestore-debug.log` for
+      `projectId` after `npm run test:integration` and finding zero
+      matches (previously showed a project-id mismatch warning).
+- [x] **SEC-01 (`customRequests` owner self-advancement)** —
+      `firestore.rules`' customer-owned update branch now locks
+      `customerId`/`status`/`quotationId`/`createdAt` unchanged and
+      allowlists the actual customer-editable fields
+      (`title`/`description`/`dimensions`/`categoryId`/`materialPreference`/`attachments`/`updatedAt`).
+      8 new rules tests prove the owner is denied self-promoting to
+      `under_review`/`quoted`/`converted`, forging `quotationId`,
+      reassigning `customerId`, or back-dating `createdAt`, while still
+      being allowed to edit legitimate content fields.
+- [x] **SEC-02 (`moderateReview` unvalidated storagePath)** — new
+      `functions/src/reviewPhotoPath.ts` (pure, unit-tested) validates
+      every photo's `storagePath` actually starts with
+      `reviews/{reviewId}/`, has no `..`/`\` traversal, and points at a
+      single file with no sub-path, **before** `moderateReview` copies
+      anything via the Admin SDK. 11 new unit tests cover a valid path, a
+      custom-request path, another review's path, traversal attempts, and
+      malformed/empty paths.
+- [x] **FUNC-01 (concurrent upload data loss)** — `ProductImageUploader`'s
+      `onChange` is now a functional updater (`(prev) => [...prev, path]`),
+      so concurrent upload completions can never clobber each other
+      regardless of resolution order. 3 new unit tests model both the old
+      buggy pattern (proving it actually lost images) and the fixed
+      pattern (proving it doesn't, in every completion order).
+- [x] **FUNC-05 (premature Storage deletion)** — image removal no longer
+      calls `deleteFile` immediately; it's queued
+      (`src/lib/pendingDeletionQueue.ts`, 5 new unit tests) and only
+      flushed after `createProductWithId`/`updateProduct` actually
+      succeeds. In-flight uploads are now cancelled on component unmount.
+- [x] **FUNC-02 (comma input stripping)** — `thicknessOptions` and
+      `variantOptions[].values` now use a new `<CommaListInput>`
+      (`src/components/ui/comma-list-input.tsx`) that keeps raw text
+      editable while typing and parses (`src/lib/validation/commaList.ts`,
+      8 new unit tests: trim, trailing/leading/consecutive commas,
+      de-duplication) only on blur.
+- [x] `npm run lint` — clean. `npm run build` — clean.
+      `npm --prefix functions run build` — clean.
+- [x] `npm run test:unit` — **51/51 passing**, up from 25 (26 new tests
+      across 4 new files: `reviewPhotoPath`, `commaList`,
+      `concurrentImageUpload`, `pendingDeletionQueue`).
+- [x] `npm run test:rules` — **63/63 passing**, up from 55 (8 new SEC-01
+      tests).
+- [x] `npm run test:integration` — **26/26 passing** (unchanged count; no
+      new integration tests added this batch — SEC-02/FUNC-01/FUNC-02/
+      FUNC-05 are covered at the unit level instead).
+- [x] `npm run test:all` — all five steps pass in sequence.
+- [ ] **Not covered by automated tests, still needs manual browser QA**:
+      the actual `ProductImageUploader`/`ProductForm` component behavior
+      (selecting 3+ images at once and confirming all survive; removing an
+      image and confirming the Storage object is only deleted after a
+      successful save, and NOT deleted after a failed one; typing a
+      trailing comma in the thickness/variant fields and confirming it's
+      not stripped mid-keystroke) — no `@testing-library/react`/`jsdom`
+      exists in this repo, so these are proven at the pure-logic level
+      only (see the unit tests listed above), not by rendering the real
+      components.
+- [ ] FUNC-03/04/06/07/08/09, SEC-03/04/05/06/07, A11Y-01, PERF-01 remain
+      **open** — explicitly out of scope for this batch, not fixed, not
+      claimed fixed. See `docs/GEMINI_REVIEW_PHASE_4.md` for descriptions.
+
 ## Not started (require explicit approval before beginning, per project rules)
 
 - [ ] Public, guest-facing product catalogue browse UI (product cards,
