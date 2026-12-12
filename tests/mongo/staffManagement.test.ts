@@ -14,6 +14,7 @@ import type { CallableRequest } from 'firebase-functions/v2/https'
 vi.mock('../../functions/src/db/connection', () => ({ getDb: vi.fn() }))
 vi.mock('../../functions/src/db/repositories/userRepository', () => ({
   countActiveStaff: vi.fn(),
+  deactivateUser: vi.fn(),
   findUserByFirebaseUid: vi.fn(),
   insertUser: vi.fn(),
   releaseStaffSeat: vi.fn(),
@@ -21,12 +22,16 @@ vi.mock('../../functions/src/db/repositories/userRepository', () => ({
 }))
 vi.mock('../../functions/src/db/repositories/auditLogRepository', () => ({ writeAuditLog: vi.fn() }))
 vi.mock('../../functions/src/mongoAuth', () => ({ requireMongoRole: vi.fn() }))
-vi.mock('../../functions/src/firebaseAuthAccess', () => ({ findFirebaseUserByEmail: vi.fn() }))
+vi.mock('../../functions/src/firebaseAuthAccess', () => ({
+  findFirebaseUserByEmail: vi.fn(),
+  revokeFirebaseRefreshTokens: vi.fn(),
+}))
 
-import { findFirebaseUserByEmail } from '../../functions/src/firebaseAuthAccess'
+import { findFirebaseUserByEmail, revokeFirebaseRefreshTokens } from '../../functions/src/firebaseAuthAccess'
 import { getDb } from '../../functions/src/db/connection'
 import {
   countActiveStaff,
+  deactivateUser,
   findUserByFirebaseUid,
   insertUser,
   releaseStaffSeat,
@@ -34,7 +39,7 @@ import {
 } from '../../functions/src/db/repositories/userRepository'
 import { writeAuditLog } from '../../functions/src/db/repositories/auditLogRepository'
 import { requireMongoRole } from '../../functions/src/mongoAuth'
-import { createStaffAccount, updateStaffPermissions } from '../../functions/src/staffManagement'
+import { createStaffAccount, deactivateStaffAccount, updateStaffPermissions } from '../../functions/src/staffManagement'
 
 const FAKE_DB = {} as never
 
@@ -165,5 +170,49 @@ describe('updateStaffPermissions — staff permission escalation / self-targetin
     const request = { auth: { uid: 'uid-god' }, data: { targetFirebaseUid: 'uid-target', permissions: ['not.a.permission'] } } as CallableRequest
     await expect(updateStaffPermissions.run(request)).rejects.toMatchObject({ code: 'invalid-argument' })
     expect(findUserByFirebaseUid).not.toHaveBeenCalled()
+  })
+})
+
+describe('deactivateStaffAccount', () => {
+  it('rejects a caller attempting to deactivate their own account', async () => {
+    vi.mocked(requireMongoRole).mockResolvedValue(callerOf('uid-self', 'godAdmin'))
+    const request = { auth: { uid: 'uid-self' }, data: { targetFirebaseUid: 'uid-self' } } as CallableRequest
+    await expect(deactivateStaffAccount.run(request)).rejects.toMatchObject({ code: 'permission-denied' })
+    expect(deactivateUser).not.toHaveBeenCalled()
+  })
+
+  it('rejects superAdmin attempting to deactivate a godAdmin target', async () => {
+    vi.mocked(requireMongoRole).mockResolvedValue(callerOf('uid-super', 'superAdmin'))
+    vi.mocked(findUserByFirebaseUid).mockResolvedValue({
+      firebaseUid: 'uid-target', email: 'g@example.test', name: 'G', role: 'godAdmin',
+      permissions: [], isActive: true, createdAt: new Date(), updatedAt: new Date(),
+    })
+    const request = { auth: { uid: 'uid-super' }, data: { targetFirebaseUid: 'uid-target' } } as CallableRequest
+    await expect(deactivateStaffAccount.run(request)).rejects.toMatchObject({ code: 'not-found' })
+  })
+
+  it('rejects deactivating an account that is already inactive', async () => {
+    vi.mocked(requireMongoRole).mockResolvedValue(callerOf('uid-god', 'godAdmin'))
+    vi.mocked(findUserByFirebaseUid).mockResolvedValue({
+      firebaseUid: 'uid-target', email: 's@example.test', name: 'S', role: 'staff',
+      permissions: [], isActive: false, createdAt: new Date(), updatedAt: new Date(),
+    })
+    const request = { auth: { uid: 'uid-god' }, data: { targetFirebaseUid: 'uid-target' } } as CallableRequest
+    await expect(deactivateStaffAccount.run(request)).rejects.toMatchObject({ code: 'failed-precondition' })
+  })
+
+  it('deactivates a real staff member, frees the seat, revokes refresh tokens, and audits the change', async () => {
+    vi.mocked(requireMongoRole).mockResolvedValue(callerOf('uid-god', 'godAdmin'))
+    vi.mocked(findUserByFirebaseUid).mockResolvedValue({
+      firebaseUid: 'uid-target', email: 's@example.test', name: 'S', role: 'staff',
+      permissions: ['orders.manage'], isActive: true, createdAt: new Date(), updatedAt: new Date(),
+    })
+    const request = { auth: { uid: 'uid-god' }, data: { targetFirebaseUid: 'uid-target' } } as CallableRequest
+    const result = await deactivateStaffAccount.run(request)
+    expect(result).toEqual({ ok: true })
+    expect(deactivateUser).toHaveBeenCalledWith(expect.anything(), 'uid-target')
+    expect(releaseStaffSeat).toHaveBeenCalledOnce()
+    expect(revokeFirebaseRefreshTokens).toHaveBeenCalledWith('uid-target')
+    expect(writeAuditLog).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: 'staff_account_deactivated' }))
   })
 })

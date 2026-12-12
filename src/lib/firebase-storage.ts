@@ -3,6 +3,7 @@ import {
   deleteObject,
   getBytes,
   getDownloadURL,
+  getMetadata,
   ref,
   uploadBytesResumable,
 } from 'firebase/storage'
@@ -118,7 +119,11 @@ export async function getPublicFileUrl(path: string): Promise<string> {
  * element/preview using it is no longer needed, to avoid leaking memory.
  */
 export async function getPrivateFileObjectUrl(path: string): Promise<string> {
-  const bytes = await getBytes(ref(storage, path))
-  const blob = new Blob([bytes])
+  const fileRef = ref(storage, path)
+  const [bytes, metadata] = await Promise.all([getBytes(fileRef), getMetadata(fileRef)])
+  // Without the real contentType, a browser falls back to treating the
+  // blob as unknown/octet-stream — a PDF then never renders (an <img> or
+  // <iframe> pointed at it just spins) even though the bytes are correct.
+  const blob = new Blob([bytes], { type: metadata.contentType ?? 'application/octet-stream' })
   return URL.createObjectURL(blob)
 }

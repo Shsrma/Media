@@ -1,6 +1,6 @@
 # MongoDB Migration Plan — Shree Creation
 
-**Status: Run 1 in progress.** This document is the migration inventory required before any code was written, built from reading the actual current source (not assumed from prior docs), plus the resulting phased plan.
+**Status: Run 2 complete, Run 3 not started.** See `docs/RUN_2_EXECUTION_REPORT.md` for exactly what Run 2 did: resolved the local MongoDB runtime blocker (§4b below), closed a real auth-trust-boundary gap, fixed a Storage rules validation bug, and fixed eight frontend defects. **The migration inventory and phased plan in §3–4 below are unchanged from Run 1** — no business collection has been migrated yet. This document is the migration inventory required before any code was written, built from reading the actual current source (not assumed from prior docs), plus the resulting phased plan.
 
 ## 1. Why this exists
 
@@ -45,6 +45,11 @@ Per the explicit project rule *"Do not delete Firestore implementation files unt
 - **No new feature may silently write the same business record to both databases.** Concretely: `functions/scripts/seedDevData.ts` seeds Firebase Auth emulator identities and MongoDB `users` role records only — it does **not** seed products/categories/materials/custom requests/quotations/orders/payments/shipments/reviews/notifications into Firestore, even though the original Run 1 brief asked for sample catalogue/workflow data. An earlier draft of that script did seed that sample data into Firestore; it was removed specifically because those collections have no MongoDB home yet, and seeding fresh business data into the collection being retired — however small — contradicts this boundary. Generating that sample data is deferred to whichever Run 2 batch actually migrates those collections to MongoDB.
 - **Do not remove old Firestore functionality until replacement parity is tested.** No Firestore-backed Cloud Function, rule, or repository was deleted, disabled, or weakened in Run 1. `tests/integration/business-flow.test.ts` and `tests/integration/custom-request-status.test.ts` still seed their own fixtures directly via `tests/integration/testAdmin.ts` (unchanged) — these are **legacy-test fixtures, isolated to those two files, with no relationship to the new Mongo seed script or the new role model**, and their continued existence is temporary: they stay exactly as they are until the collections they exercise are migrated, at which point they get replaced (not merged or shared) by a Mongo-backed equivalent test suite.
 
-## 5. What was actually implemented in Run 1
+## 4b. Run 2: the local MongoDB runtime blocker is resolved
 
-See `docs/MIGRATION_REPORT.md` for the as-built record with exact file lists and test results.
+Run 1 could not start a real `mongod` in its sandbox at all (see `docs/MIGRATION_REPORT.md`). Run 2 found a system-installed MongoDB Community Server already running as a Windows service on the development machine and, with the user's explicit approval, started a dedicated disposable single-node replica-set `mongod` instance (same binary, separate port/data directory, machine-wide service untouched) specifically so transactions work. Every "Missing tests" cell in the table above that depended on a live database — the staff-seat cap under real concurrency, the unique index at the database level — was run for real in Run 2, not just mocked. See `docs/RUN_2_EXECUTION_REPORT.md` §2 and §8 for the exact commands and results, and the rewritten `scripts/start-local-mongo.mjs` for the reproducible setup.
+
+## 5. What was actually implemented
+
+- **Run 1**: see `docs/MIGRATION_REPORT.md` for the as-built record with exact file lists and test results.
+- **Run 2**: see `docs/RUN_2_EXECUTION_REPORT.md`. Summary: the MongoDB runtime blocker above; `requireMongoRole`/`requireMongoPermission` now re-verify the live Firebase Auth record (closing the gap Run 1's own report flagged as open); a new `deactivateStaffAccount` callable (seat release + refresh-token revocation + audit log); a Storage rules fix (`update` on custom-request/review files now validated like `create`); eight frontend defects fixed from `docs/ANTIGRAVITY_PHASE_4_UI_AUDIT.md`. **No business collection (§3 table) was migrated in Run 2** — that remains entirely open for Run 3.

@@ -52,7 +52,12 @@ service firebase.storage {
     match /custom-requests/{uid}/{requestId}/{fileName} {
       allow read: if (isSignedIn() && request.auth.uid == uid) || isSeller();
       allow create: if isSignedIn() && request.auth.uid == uid && isValidDesignFile();
-      allow update, delete: if (isSignedIn() && request.auth.uid == uid) || isSeller();
+      // `update` replaces the file content, so it must pass the same
+      // validation as `create` — otherwise a re-upload could bypass the
+      // size/MIME checks entirely. `delete` has no `request.resource`
+      // (there is no incoming file), so it must never reference it.
+      allow update: if ((isSignedIn() && request.auth.uid == uid) || isSeller()) && isValidDesignFile();
+      allow delete: if (isSignedIn() && request.auth.uid == uid) || isSeller();
     }
 
     // ---------- C: seller manufacturing photos, scoped to the order's owner ----------
@@ -74,7 +79,11 @@ service firebase.storage {
     match /reviews/{reviewId}/{fileName} {
       allow read: if isSeller() || reviewBelongsToCaller(reviewId);
       allow create: if (reviewBelongsToCaller(reviewId) || isSeller()) && isValidImage();
-      allow update, delete: if isSeller();
+      // Same reasoning as the custom-request rule above: `update` carries a
+      // new file and must be validated like `create`; `delete` carries no
+      // `request.resource` at all.
+      allow update: if isSeller() && isValidImage();
+      allow delete: if isSeller();
     }
 
     // ---------- B: review photos, after moderation approval ----------

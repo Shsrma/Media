@@ -55,3 +55,31 @@ export async function countOrdersByPaymentStatusIn(
     return snap.data().count
   })
 }
+
+/**
+ * Same as `countOrdersByPaymentStatusIn`, but excludes orders whose
+ * lifecycle has already ended (`cancelled`/`returned`) — a cancelled or
+ * returned order sitting at `paymentStatus: 'unpaid'` is not a real
+ * "payment pending" item for the dashboard, it is closed business.
+ * Firestore forbids combining two separate `in`/`not-in` clauses in one
+ * query, so the exclusion can't be expressed as a single query; instead
+ * this subtracts the (small, fixed) terminal-status counts from the total,
+ * each as its own single-`in` + single-`==` query (allowed together).
+ */
+export async function countPendingPaymentOrdersExcludingTerminal(
+  paymentStatuses: readonly OrderDoc['paymentStatus'][],
+): Promise<number> {
+  if (paymentStatuses.length === 0) return 0
+  return runFirestoreOp(async () => {
+    const [totalSnap, cancelledSnap, returnedSnap] = await Promise.all([
+      getCountFromServer(query(typedCollection<OrderDoc>('orders'), where('paymentStatus', 'in', paymentStatuses))),
+      getCountFromServer(
+        query(typedCollection<OrderDoc>('orders'), where('paymentStatus', 'in', paymentStatuses), where('status', '==', 'cancelled')),
+      ),
+      getCountFromServer(
+        query(typedCollection<OrderDoc>('orders'), where('paymentStatus', 'in', paymentStatuses), where('status', '==', 'returned')),
+      ),
+    ])
+    return totalSnap.data().count - cancelledSnap.data().count - returnedSnap.data().count
+  })
+}

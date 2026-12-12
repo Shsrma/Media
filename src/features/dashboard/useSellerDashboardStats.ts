@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { countActiveProducts, countAllProducts } from '@/lib/repositories/products'
 import { countCustomRequestsByStatus } from '@/lib/repositories/customRequests'
 import { countQuotationsByStatus } from '@/lib/repositories/quotations'
-import { countOrdersByPaymentStatusIn, countOrdersByStatusIn } from '@/lib/repositories/orders'
+import { countOrdersByStatusIn, countPendingPaymentOrdersExcludingTerminal } from '@/lib/repositories/orders'
 import { ORDER_STATUSES, TERMINAL_ORDER_STATUSES } from '@/types/orderStatus'
 
 export interface SellerDashboardStats {
@@ -33,7 +33,7 @@ function fetchStats(): Promise<SellerDashboardStats> {
     countOrdersByStatusIn(ACTIVE_ORDER_STATUSES),
     countOrdersByStatusIn(['in_production']),
     countOrdersByStatusIn(['ready_to_ship']),
-    countOrdersByPaymentStatusIn(['unpaid', 'partial']),
+    countPendingPaymentOrdersExcludingTerminal(['unpaid', 'partial']),
   ]).then(
     ([
       totalProducts,

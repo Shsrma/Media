@@ -29,6 +29,11 @@ export function CommaListInput({ id, placeholder, value, onChange, className }: 
       value={raw}
       onChange={(e) => setRaw(e.target.value)}
       onBlur={() => onChange(parseCommaList(raw))}
+      onKeyDown={(e) => {
+        // Pressing Enter to submit the surrounding form would otherwise
+        // read `value` before `onBlur` ever fires, submitting stale state.
+        if (e.key === 'Enter') onChange(parseCommaList(raw))
+      }}
       className={className}
     />
   )

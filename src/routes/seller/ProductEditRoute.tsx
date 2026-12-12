@@ -12,12 +12,19 @@ type State =
   | { status: 'not-found' }
   | { status: 'ready'; product: ProductDoc & { id: string } }
 
-export function ProductEditRoute() {
-  const { id } = useParams<{ id: string }>()
+/**
+ * Keyed by `id` from the outer wrapper below, so navigating from one
+ * product's edit page to another's remounts this component from scratch
+ * (fresh `useState('loading')`) instead of reusing one with the previous
+ * product's state — calling `setState` synchronously inside the effect to
+ * force the same reset is both an anti-pattern (cascading renders) and was
+ * the original bug (`ProductForm` briefly rendered the old product before
+ * the new fetch resolved).
+ */
+function ProductEditRouteForId({ id }: { id: string }) {
   const [state, setState] = useState<State>({ status: 'loading' })
 
   useEffect(() => {
-    if (!id) return
     let active = true
     productsRepository
       .get(id)
@@ -58,4 +65,10 @@ export function ProductEditRoute() {
       <ProductForm mode="edit" initialProduct={state.product} />
     </div>
   )
+}
+
+export function ProductEditRoute() {
+  const { id } = useParams<{ id: string }>()
+  if (!id) return <Alert variant="error">That product could not be found.</Alert>
+  return <ProductEditRouteForId key={id} id={id} />
 }

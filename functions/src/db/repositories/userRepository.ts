@@ -107,6 +107,12 @@ export async function releaseGodAdminBootstrapReservation(db: Db): Promise<void>
   await db.collection(SETTINGS_COLLECTION).deleteOne({ _id: GOD_ADMIN_BOOTSTRAP_SETTINGS_ID as never, done: true })
 }
 
+export async function deactivateUser(db: Db, firebaseUid: string): Promise<void> {
+  await db
+    .collection<MongoUserDoc>(USERS_COLLECTION)
+    .updateOne({ firebaseUid }, { $set: { isActive: false, updatedAt: new Date() } })
+}
+
 export async function insertUser(
   db: Db,
   input: { firebaseUid: string; email: string; name: string; role: MongoRole; permissions?: Permission[] },

@@ -23,3 +23,30 @@ export async function findFirebaseUserByEmail(email: string): Promise<FirebaseAu
     return null
   }
 }
+
+export interface FirebaseAuthStatus {
+  exists: boolean
+  disabled: boolean
+}
+
+/**
+ * Re-verifies the *live* Firebase Auth record for a uid, rather than
+ * trusting that a MongoDB `users` document with `isActive: true` implies
+ * the underlying Firebase identity is still valid. A custom claim or ID
+ * token can be stale for up to an hour; a deleted/disabled Firebase Auth
+ * account must lose access immediately regardless of what MongoDB still
+ * says, since Firebase Auth remains the identity provider of record.
+ */
+export async function getFirebaseUserStatus(uid: string): Promise<FirebaseAuthStatus> {
+  try {
+    const record = await getAuth().getUser(uid)
+    return { exists: true, disabled: record.disabled }
+  } catch {
+    return { exists: false, disabled: false }
+  }
+}
+
+/** Forces the account to re-authenticate on its next request — used after disabling a staff/role account. */
+export async function revokeFirebaseRefreshTokens(uid: string): Promise<void> {
+  await getAuth().revokeRefreshTokens(uid)
+}

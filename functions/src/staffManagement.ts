@@ -1,9 +1,10 @@
 import { HttpsError, onCall } from 'firebase-functions/v2/https'
-import { findFirebaseUserByEmail } from './firebaseAuthAccess'
+import { findFirebaseUserByEmail, revokeFirebaseRefreshTokens } from './firebaseAuthAccess'
 import { getDb } from './db/connection'
 import { requireMongoRole } from './mongoAuth'
 import {
   countActiveStaff,
+  deactivateUser,
   findUserByFirebaseUid,
   insertUser,
   releaseStaffSeat,
@@ -138,6 +139,54 @@ export const updateStaffPermissions = onCall(async (request) => {
     targetId: targetFirebaseUid,
     before,
     after: { permissions },
+  })
+
+  return { ok: true as const }
+})
+
+/**
+ * godAdmin/superAdmin only. Frees the deactivated account's staff seat,
+ * immediately revokes its Firebase refresh tokens (so an already-issued ID
+ * token cannot keep working for up to an hour after deactivation — project
+ * brief §6/§7 "revoke access immediately on role/seat changes"), and
+ * records the change in `auditLogs`. This is the only way a staff seat is
+ * ever freed outside the failure-rollback path in `createStaffAccount`.
+ */
+export const deactivateStaffAccount = onCall(async (request) => {
+  const caller = await requireMongoRole(request, ['godAdmin', 'superAdmin'])
+
+  const targetFirebaseUid = request.data?.targetFirebaseUid
+  if (typeof targetFirebaseUid !== 'string' || targetFirebaseUid.length === 0) {
+    throw new HttpsError('invalid-argument', 'targetFirebaseUid is required.')
+  }
+  if (!canChangeOwnRole(caller.firebaseUid, targetFirebaseUid)) {
+    throw new HttpsError('permission-denied', 'You cannot deactivate your own account.')
+  }
+
+  const db = await getDb()
+  const target = await findUserByFirebaseUid(db, targetFirebaseUid)
+  if (!target || target.role !== 'staff') {
+    throw new HttpsError('not-found', 'No staff account found for this uid.')
+  }
+  if (!canModifyTarget(caller.user.role, target.role)) {
+    throw new HttpsError('permission-denied', 'You are not permitted to modify this account.')
+  }
+  if (!target.isActive) {
+    throw new HttpsError('failed-precondition', 'This account is already deactivated.')
+  }
+
+  await deactivateUser(db, targetFirebaseUid)
+  await releaseStaffSeat(db)
+  await revokeFirebaseRefreshTokens(targetFirebaseUid)
+
+  await writeAuditLog(db, {
+    actorFirebaseUid: caller.firebaseUid,
+    actorRole: caller.user.role,
+    action: 'staff_account_deactivated',
+    targetType: 'user',
+    targetId: targetFirebaseUid,
+    before: { isActive: true },
+    after: { isActive: false },
   })
 
   return { ok: true as const }

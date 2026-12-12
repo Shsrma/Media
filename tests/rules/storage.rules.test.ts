@@ -35,6 +35,18 @@ describe('custom-requests/{uid}/... — private workflow A', () => {
     )
   })
 
+  it('owner cannot overwrite their own attachment with a disallowed content type (update must be validated like create)', async () => {
+    const customerA = testEnv.authenticatedContext('customerA', { role: 'customer' }).storage()
+    await customerA
+      .ref('custom-requests/customerA/req1/sketch.png')
+      .put(PNG_BYTES, { contentType: 'image/png' } as never)
+    await assertFails(
+      customerA
+        .ref('custom-requests/customerA/req1/sketch.png')
+        .put(PNG_BYTES, { contentType: 'application/x-msdownload' } as never),
+    )
+  })
+
   it('a different customer cannot read another customer\'s attachment', async () => {
     const customerA = testEnv.authenticatedContext('customerA', { role: 'customer' }).storage()
     const customerB = testEnv.authenticatedContext('customerB', { role: 'customer' }).storage()

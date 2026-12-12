@@ -14,9 +14,11 @@ import type { CallableRequest } from 'firebase-functions/v2/https'
  */
 vi.mock('../../functions/src/db/connection', () => ({ getDb: vi.fn() }))
 vi.mock('../../functions/src/db/repositories/userRepository', () => ({ findUserByFirebaseUid: vi.fn() }))
+vi.mock('../../functions/src/firebaseAuthAccess', () => ({ getFirebaseUserStatus: vi.fn() }))
 
 import { getDb } from '../../functions/src/db/connection'
 import { findUserByFirebaseUid } from '../../functions/src/db/repositories/userRepository'
+import { getFirebaseUserStatus } from '../../functions/src/firebaseAuthAccess'
 import { requireMongoAuthenticated, requireMongoPermission, requireMongoRole } from '../../functions/src/mongoAuth'
 
 function fakeRequest(uid: string | undefined): CallableRequest {
@@ -27,6 +29,9 @@ const FAKE_DB = {} as never
 
 beforeEach(() => {
   vi.mocked(getDb).mockResolvedValue(FAKE_DB)
+  // Default: the live Firebase Auth record exists and is not disabled.
+  // Tests covering the "disabled/deleted Firebase user" paths override this.
+  vi.mocked(getFirebaseUserStatus).mockResolvedValue({ exists: true, disabled: false })
 })
 
 describe('requireMongoRole — unauthenticated access', () => {
@@ -92,6 +97,31 @@ describe('requireMongoRole — correct role', () => {
     })
     const caller = await requireMongoRole(fakeRequest('uid-admin'), ['godAdmin', 'superAdmin'])
     expect(caller.user.role).toBe('superAdmin')
+  })
+})
+
+describe('requireMongoRole — live Firebase Auth re-verification', () => {
+  const activeMongoRecord = {
+    firebaseUid: 'uid-live-check',
+    email: 'live@example.test',
+    name: 'Live',
+    role: 'godAdmin' as const,
+    permissions: [],
+    isActive: true,
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  }
+
+  it('rejects when the MongoDB record is active but the Firebase Auth account has been disabled', async () => {
+    vi.mocked(findUserByFirebaseUid).mockResolvedValue(activeMongoRecord)
+    vi.mocked(getFirebaseUserStatus).mockResolvedValue({ exists: true, disabled: true })
+    await expect(requireMongoRole(fakeRequest('uid-live-check'), ['godAdmin'])).rejects.toMatchObject({ code: 'permission-denied' })
+  })
+
+  it('rejects when the MongoDB record is active but the Firebase Auth account has been deleted', async () => {
+    vi.mocked(findUserByFirebaseUid).mockResolvedValue(activeMongoRecord)
+    vi.mocked(getFirebaseUserStatus).mockResolvedValue({ exists: false, disabled: false })
+    await expect(requireMongoRole(fakeRequest('uid-live-check'), ['godAdmin'])).rejects.toMatchObject({ code: 'permission-denied' })
   })
 })
 

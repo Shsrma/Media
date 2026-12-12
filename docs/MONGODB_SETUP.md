@@ -17,9 +17,11 @@ Set these for local development in `functions/.env.local` (git-ignored, matching
 npm run db:local
 ```
 
-Starts a real local `mongod` process via `mongodb-memory-server` (downloads the binary once, then caches it) on a fixed port, and prints the `MONGODB_URI`/`MONGODB_DB_NAME` to copy into `functions/.env.local`.
+**Updated in Run 2** (`docs/RUN_2_EXECUTION_REPORT.md` §2): this script now prefers a **system-installed MongoDB Community Server** if one is found (auto-detected under `C:\Program Files\MongoDB\Server\*` on Windows, or set `LOCAL_MONGO_BINARY` to its exact `mongod` path). It spawns a dedicated, disposable instance — its own port (`27118` by default) and its own disposable data directory under your OS temp folder — **as a single-node replica set**, so transactions work, and prints the `MONGODB_URI`/`MONGODB_DB_NAME`/`MONGODB_TEST_URI` to copy into `functions/.env.local`. This never touches a machine-wide MongoDB Windows service if one happens to already be running for other projects — it is a separate, throwaway process on a separate port, and its data directory is deleted when you stop it (Ctrl+C).
 
-**Known limitation, confirmed in this project's own CI/dev sandbox**: `mongodb-memory-server`'s binary download succeeds, but spawning the extracted `mongod.exe` can be blocked by some sandboxed/locked-down Windows environments (confirmed here: `Permission denied` / `spawn UNKNOWN`, independent of this project's code — the same class of restriction that blocks `docker` in that environment). If `npm run db:local` fails to start on your machine, check endpoint-security/AppLocker policy around executing freshly-downloaded, unsigned binaries, or use a system-installed MongoDB / Docker Desktop instead.
+If no system install is found, it falls back to `mongodb-memory-server` (now via `MongoMemoryReplSet`, so the fallback also supports transactions).
+
+**Run 1's known limitation** (kept here for history): `mongodb-memory-server`'s binary download succeeds, but spawning the extracted `mongod.exe` can be blocked by some sandboxed/locked-down Windows environments (`Permission denied` / `spawn UNKNOWN`). **This is why the script now prefers a system install first** — installing MongoDB Community Server normally (from mongodb.com, not via a sandboxed auto-download) avoids that restriction entirely, which is exactly what Run 2 confirmed on this project's own development machine.
 
 ## Testing
 
@@ -31,7 +33,7 @@ Starts a real local `mongod` process via `mongodb-memory-server` (downloads the 
 MONGODB_TEST_URI="mongodb://127.0.0.1:27117/shree_creation_userrepository_test" npm run test:mongo
 ```
 
-Without that variable set, this one file's tests are skipped (not failed) — see `docs/MIGRATION_REPORT.md` for why that variable is not set in this project's own sandboxed development session.
+Without that variable set, this one file's tests are skipped (not failed). **Run 2 ran this file for real** against the replica-set instance `npm run db:local` now starts (5/5 passed, including 10 concurrent reservations racing for a 5-seat cap) — see `docs/RUN_2_EXECUTION_REPORT.md` §2 and §8 for the exact commands and output. Run 1's sandbox could not set this variable at all (see `docs/MIGRATION_REPORT.md` for why); that limitation is specific to Run 1's sandbox, not to this project's code.
 
 **`MONGODB_DB_NAME` must look like a test/dev database whenever the Firebase Functions Emulator is running** (`FUNCTIONS_EMULATOR=true`) — `connection.ts` throws before connecting if it doesn't contain `test`, `dev`, `emulator`, or `local`, and if `MONGODB_URI` looks like a production Atlas host with no `-dev.`/`-test.` marker. This is the same category of guard as the emulator-host checks in `tests/integration/emulatorSafety.ts` — it exists specifically to stop a developer's real `MONGODB_URI` from being used by accident while running local/emulator code.
 

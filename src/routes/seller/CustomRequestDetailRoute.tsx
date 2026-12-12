@@ -65,10 +65,21 @@ export function CustomRequestDetailRoute() {
   useEffect(() => {
     if (state.status !== 'ready') return
     let cancelled = false
+    // Tracked locally (not via the `attachmentUrls` state) so the cleanup
+    // below revokes exactly the URLs *this* effect run created — closing
+    // over `attachmentUrls` instead captured its value from render time
+    // (always `{}` on the very first run), so no object URL was ever
+    // actually revoked.
+    const createdUrls: string[] = []
     for (const attachment of state.request.attachments) {
       getPrivateFileObjectUrl(attachment.storagePath)
         .then((url) => {
-          if (!cancelled) setAttachmentUrls((prev) => ({ ...prev, [attachment.storagePath]: url }))
+          if (cancelled) {
+            URL.revokeObjectURL(url)
+            return
+          }
+          createdUrls.push(url)
+          setAttachmentUrls((prev) => ({ ...prev, [attachment.storagePath]: url }))
         })
         .catch((error: unknown) => {
           if (!cancelled) {
@@ -81,7 +92,7 @@ export function CustomRequestDetailRoute() {
     }
     return () => {
       cancelled = true
-      Object.values(attachmentUrls).forEach((url) => URL.revokeObjectURL(url))
+      createdUrls.forEach((url) => URL.revokeObjectURL(url))
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.status === 'ready' ? state.request.id : null])
@@ -192,6 +203,16 @@ export function CustomRequestDetailRoute() {
                       <div className="flex h-28 w-28 items-center justify-center overflow-hidden rounded-lg border border-border bg-muted">
                         {a.contentType.startsWith('image/') && attachmentUrls[a.storagePath] ? (
                           <img src={attachmentUrls[a.storagePath]} alt={a.fileName} className="h-full w-full object-cover" />
+                        ) : a.contentType === 'application/pdf' && attachmentUrls[a.storagePath] ? (
+                          <a
+                            href={attachmentUrls[a.storagePath]}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="flex flex-col items-center gap-1 text-muted-foreground hover:text-primary"
+                          >
+                            <FileText className="h-6 w-6" />
+                            <span className="text-[10px]">Open PDF</span>
+                          </a>
                         ) : attachmentErrors[a.storagePath] ? (
                           <FileText className="h-6 w-6 text-muted-foreground" />
                         ) : (
@@ -241,7 +262,13 @@ export function CustomRequestDetailRoute() {
                   </option>
                 ))}
               </Select>
-              <Button type="button" className="w-full" loading={changingStatus} onClick={handleStatusChange}>
+              <Button
+                type="button"
+                className="w-full"
+                loading={changingStatus}
+                disabled={request.status === 'quoted' || request.status === 'converted'}
+                onClick={handleStatusChange}
+              >
                 Update status
               </Button>
               {(request.status === 'quoted' || request.status === 'converted') && (

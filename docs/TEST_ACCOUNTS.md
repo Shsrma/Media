@@ -1,5 +1,7 @@
 # Test Accounts — Local Development Only
 
+**Run 2 update:** this seed script was actually executed end-to-end this run (Firebase Auth Emulator + a real local MongoDB replica set via the updated `npm run db:local` — see `docs/RUN_2_EXECUTION_REPORT.md` §2 and §7), not just type-checked as in Run 1. All six accounts below were created and verified correct (role/permissions/isActive) by reading the resulting MongoDB documents. A `deactivateStaffAccount` callable now exists (godAdmin/superAdmin only) to deactivate the `staff@shree.local`/`seller@shree.local` accounts if you need to free a seat for testing the 5-seat cap boundary — it releases the seat, revokes the account's Firebase refresh tokens, and writes an audit log entry.
+
 Created by `npm --prefix functions run seed:dev` (wraps the script in `firebase emulators:exec --only auth --project demo-shree-creation` automatically — never run `tsx scripts/seedDevData.ts` directly, it will refuse to start without the emulator host variable that wrapper sets).
 
 All six accounts exist only in the **local Firebase Auth emulator** and the **local/test MongoDB** you point `MONGODB_URI`/`MONGODB_DB_NAME` at (see `docs/MONGODB_SETUP.md`) — none of this ever touches `shree-creation-2e768` or a real MongoDB Atlas cluster.

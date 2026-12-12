@@ -2,6 +2,7 @@ import type { CallableRequest } from 'firebase-functions/v2/https'
 import { HttpsError } from 'firebase-functions/v2/https'
 import { getDb } from './db/connection'
 import { findUserByFirebaseUid } from './db/repositories/userRepository'
+import { getFirebaseUserStatus } from './firebaseAuthAccess'
 import { hasPermission, type MongoRole, type Permission } from './mongoRoles'
 import type { MongoUserDoc } from './db/schemas/user'
 
@@ -36,6 +37,23 @@ async function loadActiveCaller(request: CallableRequest): Promise<MongoAuthenti
   if (!user.isActive) {
     throw new HttpsError('permission-denied', 'This account has been disabled.')
   }
+
+  // Re-verify the live Firebase Auth record rather than trusting that a
+  // MongoDB `isActive: true` document implies the Firebase identity is
+  // still valid. The callable framework only proves the ID token's
+  // signature was valid when it was issued — it does not prove the
+  // account hasn't since been disabled or deleted (an already-issued ID
+  // token stays usable for up to an hour otherwise). Firebase Auth remains
+  // the identity provider of record, so a disabled/deleted Firebase user
+  // must not retain access merely because MongoDB hasn't caught up yet.
+  const authStatus = await getFirebaseUserStatus(request.auth.uid)
+  if (!authStatus.exists) {
+    throw new HttpsError('permission-denied', 'This Firebase account no longer exists.')
+  }
+  if (authStatus.disabled) {
+    throw new HttpsError('permission-denied', 'This Firebase account has been disabled.')
+  }
+
   return { firebaseUid: request.auth.uid, user }
 }
 

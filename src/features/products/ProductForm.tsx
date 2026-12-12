@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { doc } from 'firebase/firestore'
 import { Eye, EyeOff, Save } from 'lucide-react'
@@ -76,6 +76,20 @@ export function ProductForm({ mode, initialProduct }: ProductFormProps) {
         }
       : emptyForm(),
   )
+  // Stable per-row identity for variant options, independent of array
+  // position — using `idx` as the React key (the previous implementation)
+  // made React reuse a removed row's `CommaListInput` instance for the row
+  // that shifted into its slot, so the UI kept showing the deleted row's
+  // comma-list text. `variantOptions` itself has no id field (and
+  // shouldn't gain one just for this), so the id lives only in this local,
+  // non-persisted state, kept in lockstep with every add/remove below.
+  const nextVariantRowId = useRef(0)
+  const [variantRowKeys, setVariantRowKeys] = useState<number[]>(() =>
+    // Seeded with random, not the ref counter — reading a ref during the
+    // initializer (render) is unsafe (e.g. under Strict Mode double-
+    // invoking); the ref is only ever read/written from event handlers below.
+    (initialProduct?.variantOptions ?? []).map(() => Math.random()),
+  )
   const [slugTouched, setSlugTouched] = useState(mode === 'edit')
   const [errors, setErrors] = useState<ProductFormErrors>({})
   const [saving, setSaving] = useState(false)
@@ -132,7 +146,13 @@ export function ProductForm({ mode, initialProduct }: ProductFormProps) {
     )
   }
 
-  const priceRupees = form.basePricePaise ? (form.basePricePaise / 100).toString() : ''
+  // Raw text for the price input, kept separate from the derived numeric
+  // `basePricePaise` — deriving the input's string straight from the
+  // number (`form.basePricePaise ? ... : ''`) reset the field to '' the
+  // instant the user typed a leading `0`, making `0.50` impossible to type.
+  const [priceRupeesInput, setPriceRupeesInput] = useState(() =>
+    initialProduct?.basePricePaise ? (initialProduct.basePricePaise / 100).toString() : '',
+  )
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
@@ -261,8 +281,11 @@ export function ProductForm({ mode, initialProduct }: ProductFormProps) {
                 type="number"
                 min="0"
                 step="0.01"
-                value={priceRupees}
-                onChange={(e) => setField('basePricePaise', e.target.value ? Math.round(Number(e.target.value) * 100) : 0)}
+                value={priceRupeesInput}
+                onChange={(e) => {
+                  setPriceRupeesInput(e.target.value)
+                  setField('basePricePaise', e.target.value ? Math.round(Number(e.target.value) * 100) : 0)
+                }}
               />
               {errors.basePricePaise && <p className="mt-1 text-xs text-red-500">{errors.basePricePaise}</p>}
             </div>
@@ -380,7 +403,7 @@ export function ProductForm({ mode, initialProduct }: ProductFormProps) {
               Customers can customize this product at order time
             </label>
             {(form.variantOptions ?? []).map((variant, idx) => (
-              <div key={idx} className="flex flex-col gap-2 rounded-lg border border-border p-3 sm:flex-row sm:items-center">
+              <div key={variantRowKeys[idx]} className="flex flex-col gap-2 rounded-lg border border-border p-3 sm:flex-row sm:items-center">
                 <Input
                   placeholder="Option name (e.g. Size)"
                   value={variant.name}
@@ -407,6 +430,7 @@ export function ProductForm({ mode, initialProduct }: ProductFormProps) {
                   onClick={() => {
                     const next = (form.variantOptions ?? []).filter((_, i) => i !== idx)
                     setField('variantOptions', next.length > 0 ? next : null)
+                    setVariantRowKeys((keys) => keys.filter((_, i) => i !== idx))
                   }}
                 >
                   Remove
@@ -417,7 +441,10 @@ export function ProductForm({ mode, initialProduct }: ProductFormProps) {
               type="button"
               variant="outline"
               size="sm"
-              onClick={() => setField('variantOptions', [...(form.variantOptions ?? []), { name: '', values: [] }])}
+              onClick={() => {
+                setField('variantOptions', [...(form.variantOptions ?? []), { name: '', values: [] }])
+                setVariantRowKeys((keys) => [...keys, nextVariantRowId.current++])
+              }}
             >
               Add variant option
             </Button>

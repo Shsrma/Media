@@ -107,11 +107,21 @@ export function ProductList() {
             <Input
               placeholder="Search by name or slug…"
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => {
+                setSearch(e.target.value)
+                setPage(0)
+              }}
               className="pl-9"
             />
           </div>
-          <Select value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)} className="sm:w-56">
+          <Select
+            value={categoryFilter}
+            onChange={(e) => {
+              setCategoryFilter(e.target.value)
+              setPage(0)
+            }}
+            className="sm:w-56"
+          >
             <option value="">All categories</option>
             {state.categories.map((c) => (
               <option key={c.id} value={c.id}>
@@ -121,7 +131,10 @@ export function ProductList() {
           </Select>
           <Select
             value={availabilityFilter}
-            onChange={(e) => setAvailabilityFilter(e.target.value as typeof availabilityFilter)}
+            onChange={(e) => {
+              setAvailabilityFilter(e.target.value as typeof availabilityFilter)
+              setPage(0)
+            }}
             className="sm:w-44"
           >
             <option value="all">All statuses</option>
