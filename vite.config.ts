@@ -36,8 +36,11 @@ export default defineConfig({
     rolldownOptions: {
       output: {
         manualChunks(id) {
+          if (id.includes('node_modules/@firebase/firestore')) {
+            return 'vendor-firebase-firestore'
+          }
           if (id.includes('node_modules/firebase') || id.includes('node_modules/@firebase')) {
-            return 'vendor-firebase'
+            return 'vendor-firebase-core'
           }
           if (id.includes('node_modules/framer-motion')) {
             return 'vendor-motion'
