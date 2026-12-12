@@ -21,7 +21,7 @@ vi.mock('../../functions/src/db/repositories/userRepository', () => ({
   reserveStaffSeat: vi.fn(),
 }))
 vi.mock('../../functions/src/db/repositories/auditLogRepository', () => ({ writeAuditLog: vi.fn() }))
-vi.mock('../../functions/src/mongoAuth', () => ({ requireMongoRole: vi.fn() }))
+vi.mock('../../functions/src/mongoAuth', () => ({ requireMongoRole: vi.fn(), requireMongoAuthenticated: vi.fn() }))
 vi.mock('../../functions/src/firebaseAuthAccess', () => ({
   findFirebaseUserByEmail: vi.fn(),
   revokeFirebaseRefreshTokens: vi.fn(),
@@ -38,8 +38,8 @@ import {
   reserveStaffSeat,
 } from '../../functions/src/db/repositories/userRepository'
 import { writeAuditLog } from '../../functions/src/db/repositories/auditLogRepository'
-import { requireMongoRole } from '../../functions/src/mongoAuth'
-import { createStaffAccount, deactivateStaffAccount, updateStaffPermissions } from '../../functions/src/staffManagement'
+import { requireMongoAuthenticated, requireMongoRole } from '../../functions/src/mongoAuth'
+import { createStaffAccount, deactivateStaffAccount, getMyProfile, updateStaffPermissions } from '../../functions/src/staffManagement'
 
 const FAKE_DB = {} as never
 
@@ -214,5 +214,35 @@ describe('deactivateStaffAccount', () => {
     expect(releaseStaffSeat).toHaveBeenCalledOnce()
     expect(revokeFirebaseRefreshTokens).toHaveBeenCalledWith('uid-target')
     expect(writeAuditLog).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: 'staff_account_deactivated' }))
+  })
+})
+
+describe('getMyProfile', () => {
+  it('returns the authenticated caller MongoDB role and permissions', async () => {
+    vi.mocked(requireMongoAuthenticated).mockResolvedValue({
+      firebaseUid: 'uid-staff',
+      user: {
+        firebaseUid: 'uid-staff',
+        email: 'staff@example.test',
+        name: 'Staff',
+        role: 'staff',
+        permissions: ['catalog.manage', 'orders.manage'],
+        isActive: true,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+    })
+    const result = await getMyProfile.run({ auth: { uid: 'uid-staff' } } as CallableRequest)
+    expect(result).toEqual({
+      ok: true,
+      profile: {
+        firebaseUid: 'uid-staff',
+        email: 'staff@example.test',
+        name: 'Staff',
+        role: 'staff',
+        permissions: ['catalog.manage', 'orders.manage'],
+        isActive: true,
+      },
+    })
   })
 })

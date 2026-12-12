@@ -89,10 +89,7 @@ function CategoryFormFields({
   }, [])
 
   useEffect(() => {
-    if (!imageUrl) {
-      setPreviewUrl(null)
-      return
-    }
+    if (!imageUrl) return
     let active = true
     getPublicFileUrl(imageUrl)
       .then((url) => {
@@ -105,6 +102,8 @@ function CategoryFormFields({
       active = false
     }
   }, [imageUrl])
+
+  const displayedPreviewUrl = imageUrl ? previewUrl : null
 
   function handleImageSelect(fileList: FileList | null) {
     const file = fileList?.[0]
@@ -254,8 +253,8 @@ function CategoryFormFields({
         <div className="flex items-center gap-3">
           {imageUrl ? (
             <div className="relative h-20 w-20 overflow-hidden rounded-lg border border-border bg-muted">
-              {previewUrl ? (
-                <img src={previewUrl} alt={name || 'Category image'} className="h-full w-full object-cover" />
+              {displayedPreviewUrl ? (
+                <img src={displayedPreviewUrl} alt={name || 'Category image'} className="h-full w-full object-cover" />
               ) : (
                 <div className="flex h-full w-full items-center justify-center">
                   <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
