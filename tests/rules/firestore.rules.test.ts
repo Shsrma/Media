@@ -323,6 +323,26 @@ describe('reviews/{id} — purchase-gated creation, moderation-gated visibility'
     })
     await assertFails(customerB.collection('reviews').doc('reviewA').update({ moderationStatus: 'approved' }))
   })
+
+  it('owner cannot change orderId or productId on their own pending review', async () => {
+    const customerA = testEnv.authenticatedContext('customerA', { role: 'customer' }).firestore()
+    await customerA.collection('reviews').doc('reviewPendingEdit').set({
+      productId: 'prod1',
+      orderId: 'orderA',
+      customerId: 'customerA',
+      rating: 4,
+      text: 'Initial',
+      moderationStatus: 'pending',
+      isVerifiedPurchase: false,
+      createdAt: 1,
+    })
+    await assertFails(
+      customerA.collection('reviews').doc('reviewPendingEdit').update({ productId: 'other-prod' }),
+    )
+    await assertFails(
+      customerA.collection('reviews').doc('reviewPendingEdit').update({ orderId: 'other-order' }),
+    )
+  })
 })
 
 describe('categories/{id} — seller-managed catalogue reference data', () => {

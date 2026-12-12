@@ -5,6 +5,13 @@ export interface ProductFormValues {
   description: string
   basePricePaise: number | null
   stockQty: number | null
+  dimensions?: {
+    widthCm: number | null
+    heightCm: number | null
+    depthCm: number | null
+    notes: string
+  } | null
+  variantOptions?: { name: string; values: string[] }[] | null
 }
 
 export type ProductFormErrors = Partial<Record<keyof ProductFormValues, string>>
@@ -56,6 +63,22 @@ export function validateProductForm(values: ProductFormValues): ProductFormError
   if (values.stockQty !== null) {
     if (!Number.isSafeInteger(values.stockQty) || values.stockQty < 0) {
       errors.stockQty = 'Inventory quantity must be zero or a positive whole number.'
+    }
+  }
+
+  if (values.dimensions) {
+    const dims = [values.dimensions.widthCm, values.dimensions.heightCm, values.dimensions.depthCm]
+    if (dims.some((d) => d !== null && (!Number.isFinite(d) || d < 0))) {
+      errors.dimensions = 'Dimensions must be zero or positive numbers.'
+    }
+  }
+
+  if (values.variantOptions && values.variantOptions.length > 0) {
+    const hasInvalidVariant = values.variantOptions.some(
+      (v) => !v.name.trim() || v.values.length === 0,
+    )
+    if (hasInvalidVariant) {
+      errors.variantOptions = 'Each variant option must have a name and at least one value.'
     }
   }
 

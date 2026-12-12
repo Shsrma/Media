@@ -42,6 +42,11 @@ import { randomBytes } from 'node:crypto'
 import * as admin from 'firebase-admin'
 import { MongoClient } from 'mongodb'
 import { PERMISSIONS, type MongoRole, type Permission } from '../src/mongoRoles'
+import { countActiveStaff } from '../src/db/repositories/userRepository'
+import type { Role } from '../src/roles'
+import { loadFunctionsLocalEnv } from './loadLocalEnv'
+
+loadFunctionsLocalEnv()
 
 const REQUIRED_EMULATOR_ENV_VARS = ['FIREBASE_AUTH_EMULATOR_HOST'] as const
 const EXPECTED_PROJECT_ID = 'demo-shree-creation'
@@ -86,17 +91,24 @@ interface TestAccountSpec {
   label: string
   email: string
   role: MongoRole
+  /**
+   * Transitional Firebase Auth emulator custom claim synced ONLY for these
+   * local emulator accounts so existing Phase 4 Firestore/Storage rules and
+   * `/seller` route guards work during the Priority C migration window.
+   */
+  legacyEmulatorClaimRole: Role
   permissions: Permission[]
 }
 
 const TEST_ACCOUNTS: TestAccountSpec[] = [
-  { label: 'God Admin', email: 'godadmin@shree.local', role: 'godAdmin', permissions: [...PERMISSIONS] },
-  { label: 'Super Admin', email: 'superadmin@shree.local', role: 'superAdmin', permissions: [...PERMISSIONS] },
-  { label: 'Staff', email: 'staff@shree.local', role: 'staff', permissions: ['customers.view', 'reports.view'] },
+  { label: 'God Admin', email: 'godadmin@shree.local', role: 'godAdmin', legacyEmulatorClaimRole: 'superAdmin', permissions: [...PERMISSIONS] },
+  { label: 'Super Admin', email: 'superadmin@shree.local', role: 'superAdmin', legacyEmulatorClaimRole: 'superAdmin', permissions: [...PERMISSIONS] },
+  { label: 'Staff', email: 'staff@shree.local', role: 'staff', legacyEmulatorClaimRole: 'customer', permissions: ['customers.view', 'reports.view'] },
   {
     label: 'Seller operations',
     email: 'seller@shree.local',
     role: 'staff',
+    legacyEmulatorClaimRole: 'seller',
     permissions: [
       'catalog.manage',
       'categories.manage',
@@ -110,8 +122,8 @@ const TEST_ACCOUNTS: TestAccountSpec[] = [
       'reviews.manage',
     ],
   },
-  { label: 'Customer', email: 'customer@shree.local', role: 'customer', permissions: [] },
-  { label: 'Second Customer', email: 'customer2@shree.local', role: 'customer', permissions: [] },
+  { label: 'Customer', email: 'customer@shree.local', role: 'customer', legacyEmulatorClaimRole: 'customer', permissions: [] },
+  { label: 'Second Customer', email: 'customer2@shree.local', role: 'customer', legacyEmulatorClaimRole: 'customer', permissions: [] },
 ]
 
 function readOrGeneratePassword(email: string): { password: string; generated: boolean } {
@@ -139,6 +151,9 @@ async function seedTestAccounts(mongoDb: import('mongodb').Db): Promise<Map<stri
   for (const spec of TEST_ACCOUNTS) {
     const { password, generated } = readOrGeneratePassword(spec.email)
     const uid = await ensureAuthUser(spec.email, password)
+    // Sync transitional Auth emulator claim for legacy Firestore/Storage rules
+    // (Auth emulator only — assertSafeToSeed verified FIREBASE_AUTH_EMULATOR_HOST).
+    await admin.auth().setCustomUserClaims(uid, { role: spec.legacyEmulatorClaimRole })
     emailToUid.set(spec.email, uid)
 
     await mongoDb.collection('users').updateOne(
@@ -160,6 +175,14 @@ async function seedTestAccounts(mongoDb: import('mongodb').Db): Promise<Map<stri
 
     console.log(`  ${spec.label.padEnd(20)} ${spec.email.padEnd(28)} role=${spec.role}${generated ? `  password=${password}` : '  (password from SEED_PASSWORD_* env)'}`)
   }
+  // Keep `settings/staffQuota` synchronized with actual active staff docs so
+  // the atomic 5-seat cap enforced by `createStaffAccount` stays accurate.
+  const activeStaffCount = await countActiveStaff(mongoDb)
+  await mongoDb
+    .collection('settings')
+    .updateOne({ _id: 'staffQuota' as never }, { $set: { count: activeStaffCount } }, { upsert: true })
+
+  console.log(`  Staff quota synced: ${activeStaffCount}/5 active staff seat(s) used.`)
   console.log('These passwords are local-emulator-only and are never sent anywhere. See docs/TEST_ACCOUNTS.md.\n')
   return emailToUid
 }

@@ -14,7 +14,7 @@ export function Home() {
       <div className={cn('glass-panel rounded-lg px-8 py-10 max-w-md w-full shadow-xl')}>
         <Sparkles className="mx-auto mb-4 h-8 w-8 text-primary" />
         <h1 className="text-2xl font-semibold mb-1">Shree Creation</h1>
-        <p className="text-sm text-muted-foreground mb-6">श्री क्रिएशन — Phase 1: Firebase backend foundation</p>
+        <p className="text-sm text-muted-foreground mb-6">श्री क्रिएशन — Local development &amp; seller catalogue workspace</p>
         <p className="text-sm text-muted-foreground mb-6">
           Laser &amp; acrylic cutting · nameplates · neon signs · custom décor — Jaipur
         </p>

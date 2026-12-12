@@ -5,12 +5,12 @@ import { cn } from '@/lib/utils'
 
 export function SellerSidebar() {
   return (
-    <aside className="hidden h-svh w-64 flex-col border-r border-border/60 bg-surface/60 backdrop-blur-xl lg:flex">
+    <aside className="sticky top-0 hidden h-svh w-64 shrink-0 flex-col overflow-y-auto border-r border-border/60 bg-surface/60 backdrop-blur-xl lg:flex">
       <div className="flex items-center gap-2 px-6 py-5">
         <Sparkles className="h-5 w-5 text-primary" />
         <span className="font-semibold">Shree Creation</span>
       </div>
-      <nav className="flex-1 space-y-1 px-3">
+      <nav aria-label="Seller desktop navigation" className="flex-1 space-y-1 px-3">
         {sellerNavItems.map(({ to, label, icon: Icon, end }) => (
           <NavLink
             key={to}

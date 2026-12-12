@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { doc } from 'firebase/firestore'
 import { Eye, EyeOff, Save } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -164,6 +164,8 @@ export function ProductForm({ mode, initialProduct }: ProductFormProps) {
       description: form.description,
       basePricePaise: form.basePricePaise,
       stockQty: form.stockQty,
+      dimensions: form.dimensions,
+      variantOptions: form.variantOptions,
     })
     setErrors(validation)
     if (Object.keys(validation).length > 0) {
@@ -225,20 +227,47 @@ export function ProductForm({ mode, initialProduct }: ProductFormProps) {
           <CardContent className="space-y-4">
             <div>
               <Label htmlFor="title">Product name</Label>
-              <Input id="title" value={form.title} onChange={(e) => handleTitleChange(e.target.value)} />
-              {errors.title && <p className="mt-1 text-xs text-red-500">{errors.title}</p>}
+              <Input
+                id="title"
+                value={form.title}
+                aria-invalid={Boolean(errors.title)}
+                aria-describedby={errors.title ? 'title-error' : undefined}
+                onChange={(e) => handleTitleChange(e.target.value)}
+              />
+              {errors.title && (
+                <p id="title-error" className="mt-1 text-xs text-red-500">
+                  {errors.title}
+                </p>
+              )}
             </div>
             <div>
               <Label htmlFor="slug">Slug</Label>
               <Input
                 id="slug"
                 value={form.slug}
+                aria-invalid={Boolean(errors.slug)}
+                aria-describedby={errors.slug ? 'slug-error' : undefined}
                 onChange={(e) => {
                   setSlugTouched(true)
                   setField('slug', e.target.value)
                 }}
               />
-              {errors.slug && <p className="mt-1 text-xs text-red-500">{errors.slug}</p>}
+              {errors.slug && (
+                <p id="slug-error" className="mt-1 text-xs text-red-500">
+                  {errors.slug}
+                </p>
+              )}
+            </div>
+            <div>
+              <Label htmlFor="product-type">Product type</Label>
+              <Select
+                id="product-type"
+                value={form.type}
+                onChange={(e) => setField('type', e.target.value as FormState['type'])}
+              >
+                <option value="catalogue">Standard catalogue item</option>
+                <option value="custom_template">Custom design template</option>
+              </Select>
             </div>
             <div>
               <Label htmlFor="category">Category</Label>
@@ -246,10 +275,19 @@ export function ProductForm({ mode, initialProduct }: ProductFormProps) {
                 <p className="text-sm text-muted-foreground">Loading categories…</p>
               ) : categories.length === 0 ? (
                 <Alert variant="info">
-                  No categories yet. <a href="/seller/categories" className="underline">Create one first.</a>
+                  No categories yet.{' '}
+                  <Link to="/seller/categories" className="underline">
+                    Create one first.
+                  </Link>
                 </Alert>
               ) : (
-                <Select id="category" value={form.categoryId} onChange={(e) => setField('categoryId', e.target.value)}>
+                <Select
+                  id="category"
+                  value={form.categoryId}
+                  aria-invalid={Boolean(errors.categoryId)}
+                  aria-describedby={errors.categoryId ? 'category-error' : undefined}
+                  onChange={(e) => setField('categoryId', e.target.value)}
+                >
                   <option value="">Select a category…</option>
                   {categories.map((c) => (
                     <option key={c.id} value={c.id}>
@@ -259,12 +297,26 @@ export function ProductForm({ mode, initialProduct }: ProductFormProps) {
                   ))}
                 </Select>
               )}
-              {errors.categoryId && <p className="mt-1 text-xs text-red-500">{errors.categoryId}</p>}
+              {errors.categoryId && (
+                <p id="category-error" className="mt-1 text-xs text-red-500">
+                  {errors.categoryId}
+                </p>
+              )}
             </div>
             <div>
               <Label htmlFor="description">Description</Label>
-              <Textarea id="description" value={form.description} onChange={(e) => setField('description', e.target.value)} />
-              {errors.description && <p className="mt-1 text-xs text-red-500">{errors.description}</p>}
+              <Textarea
+                id="description"
+                value={form.description}
+                aria-invalid={Boolean(errors.description)}
+                aria-describedby={errors.description ? 'description-error' : undefined}
+                onChange={(e) => setField('description', e.target.value)}
+              />
+              {errors.description && (
+                <p id="description-error" className="mt-1 text-xs text-red-500">
+                  {errors.description}
+                </p>
+              )}
             </div>
           </CardContent>
         </Card>
@@ -282,12 +334,18 @@ export function ProductForm({ mode, initialProduct }: ProductFormProps) {
                 min="0"
                 step="0.01"
                 value={priceRupeesInput}
+                aria-invalid={Boolean(errors.basePricePaise)}
+                aria-describedby={errors.basePricePaise ? 'price-error' : undefined}
                 onChange={(e) => {
                   setPriceRupeesInput(e.target.value)
                   setField('basePricePaise', e.target.value ? Math.round(Number(e.target.value) * 100) : 0)
                 }}
               />
-              {errors.basePricePaise && <p className="mt-1 text-xs text-red-500">{errors.basePricePaise}</p>}
+              {errors.basePricePaise && (
+                <p id="price-error" className="mt-1 text-xs text-red-500">
+                  {errors.basePricePaise}
+                </p>
+              )}
             </div>
             <div>
               <Label htmlFor="stock">Inventory quantity</Label>
@@ -297,9 +355,15 @@ export function ProductForm({ mode, initialProduct }: ProductFormProps) {
                 min="0"
                 placeholder="Leave blank for made-to-order"
                 value={form.stockQty ?? ''}
+                aria-invalid={Boolean(errors.stockQty)}
+                aria-describedby={errors.stockQty ? 'stock-error' : undefined}
                 onChange={(e) => setField('stockQty', e.target.value ? Number(e.target.value) : null)}
               />
-              {errors.stockQty && <p className="mt-1 text-xs text-red-500">{errors.stockQty}</p>}
+              {errors.stockQty && (
+                <p id="stock-error" className="mt-1 text-xs text-red-500">
+                  {errors.stockQty}
+                </p>
+              )}
             </div>
             <div>
               <Label htmlFor="availability">Availability status</Label>
@@ -334,7 +398,10 @@ export function ProductForm({ mode, initialProduct }: ProductFormProps) {
               <p className="text-sm text-muted-foreground">Loading materials…</p>
             ) : materials.length === 0 ? (
               <Alert variant="info">
-                No materials yet. <a href="/seller/materials" className="underline">Add one first.</a>
+                No materials yet.{' '}
+                <Link to="/seller/materials" className="underline">
+                  Add one first.
+                </Link>
               </Alert>
             ) : (
               <div className="flex flex-wrap gap-3">
@@ -390,6 +457,7 @@ export function ProductForm({ mode, initialProduct }: ProductFormProps) {
                 }
               />
             </div>
+            {errors.dimensions && <p className="sm:col-span-3 text-xs text-red-500">{errors.dimensions}</p>}
           </CardContent>
         </Card>
 
@@ -448,6 +516,7 @@ export function ProductForm({ mode, initialProduct }: ProductFormProps) {
             >
               Add variant option
             </Button>
+            {errors.variantOptions && <p className="text-xs text-red-500">{errors.variantOptions}</p>}
           </CardContent>
         </Card>
 
@@ -521,15 +590,23 @@ export function ProductForm({ mode, initialProduct }: ProductFormProps) {
 
 function ProductPreviewImage({ path }: { path: string }) {
   const [url, setUrl] = useState<string | null>(null)
+  const [failed, setFailed] = useState(false)
   useEffect(() => {
     let active = true
-    getPublicFileUrl(path).then((resolved) => {
-      if (active) setUrl(resolved)
-    })
+    getPublicFileUrl(path)
+      .then((resolved) => {
+        if (active) setUrl(resolved)
+      })
+      .catch(() => {
+        if (active) setFailed(true)
+      })
     return () => {
       active = false
     }
   }, [path])
+  if (failed) {
+    return <div className="flex h-full items-center justify-center text-xs text-muted-foreground">Preview unavailable</div>
+  }
   if (!url) return null
-  return <img src={url} alt="" className="h-full w-full object-cover" />
+  return <img src={url} alt="Product preview" className="h-full w-full object-cover" />
 }

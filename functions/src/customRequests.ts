@@ -2,7 +2,7 @@ import { FieldValue } from 'firebase-admin/firestore'
 import { HttpsError, onCall } from 'firebase-functions/v2/https'
 import { adminDb } from './admin'
 import { writeAuditLog } from './auditLog'
-import { requireRole } from './authHelpers'
+import { requireRoleWithRole } from './authHelpers'
 import { createNotification } from './notifications'
 import { requireNonEmptyString } from './validation'
 
@@ -15,6 +15,9 @@ import { requireNonEmptyString } from './validation'
  */
 const SELLER_SETTABLE_STATUSES = ['under_review', 'rejected'] as const
 type SellerSettableStatus = (typeof SELLER_SETTABLE_STATUSES)[number]
+
+/** Statuses that have already moved into the quotation/order lifecycle and cannot be reverted here. */
+const LOCKED_CUSTOM_REQUEST_STATUSES = ['quoted', 'converted'] as const
 
 function isSellerSettableStatus(value: unknown): value is SellerSettableStatus {
   return typeof value === 'string' && (SELLER_SETTABLE_STATUSES as readonly string[]).includes(value)
@@ -29,29 +32,53 @@ function isSellerSettableStatus(value: unknown): value is SellerSettableStatus {
  * outside this app would not get either.
  */
 export const updateCustomRequestStatus = onCall({ region: 'asia-south1' }, async (request) => {
-  const sellerId = await requireRole(request, ['seller', 'superAdmin'])
+  const { uid: sellerId, role: callerRole } = await requireRoleWithRole(request, ['seller', 'superAdmin'])
   const data = request.data ?? {}
 
-  const requestId = requireNonEmptyString(data.requestId, 'requestId')
+  const requestId = requireNonEmptyString(data.requestId, 'requestId').trim()
+  if (requestId.includes('/')) {
+    throw new HttpsError('invalid-argument', 'requestId must be a valid document id.')
+  }
   const newStatus = data.newStatus
   if (!isSellerSettableStatus(newStatus)) {
     throw new HttpsError('invalid-argument', `newStatus must be one of: ${SELLER_SETTABLE_STATUSES.join(', ')}.`)
   }
-  const note = typeof data.note === 'string' ? data.note.trim().slice(0, 1000) : null
+  const note = typeof data.note === 'string' && data.note.trim().length > 0 ? data.note.trim().slice(0, 1000) : null
 
   const requestRef = adminDb.collection('customRequests').doc(requestId)
-  const snap = await requestRef.get()
-  if (!snap.exists) {
-    throw new HttpsError('not-found', 'Custom request does not exist.')
-  }
-  const before = snap.data()!
-  const previousStatus = before.status as string
+  const { previousStatus, customerId, title } = await adminDb.runTransaction(async (tx) => {
+    const snap = await tx.get(requestRef)
+    if (!snap.exists) {
+      throw new HttpsError('not-found', 'Custom request does not exist.')
+    }
+    const before = snap.data()!
+    const currentStatus = before.status as string
 
-  await requestRef.update({ status: newStatus, updatedAt: FieldValue.serverTimestamp() })
+    if ((LOCKED_CUSTOM_REQUEST_STATUSES as readonly string[]).includes(currentStatus)) {
+      throw new HttpsError(
+        'failed-precondition',
+        `Custom request is already ${currentStatus} and cannot be changed via this action.`,
+      )
+    }
+    if (currentStatus === newStatus) {
+      throw new HttpsError('failed-precondition', `Custom request is already ${newStatus}.`)
+    }
+
+    tx.update(requestRef, {
+      status: newStatus,
+      updatedAt: FieldValue.serverTimestamp(),
+    })
+
+    return {
+      previousStatus: currentStatus,
+      customerId: before.customerId as string,
+      title: (before.title as string) || 'Custom request',
+    }
+  })
 
   await writeAuditLog({
     actorId: sellerId,
-    actorRole: 'seller',
+    actorRole: callerRole,
     action: 'custom_request_status_changed',
     targetType: 'customRequest',
     targetId: requestId,
@@ -59,12 +86,13 @@ export const updateCustomRequestStatus = onCall({ region: 'asia-south1' }, async
     after: { status: newStatus, note },
   })
 
+  const statusLabel = newStatus.replace(/_/g, ' ')
   await createNotification({
-    userId: before.customerId as string,
+    userId: customerId,
     channel: 'in_app',
     type: 'custom_request_status_changed',
     title: 'Your custom request was updated',
-    body: `Your request "${before.title as string}" is now ${newStatus.replace(/_/g, ' ')}.`,
+    body: note ? `Your request "${title}" is now ${statusLabel}: ${note}` : `Your request "${title}" is now ${statusLabel}.`,
     data: { requestId },
   })
 

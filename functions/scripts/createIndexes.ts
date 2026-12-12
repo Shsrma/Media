@@ -12,6 +12,9 @@
  * Run with: `npm run db:init` (see functions/package.json).
  */
 import { MongoClient } from 'mongodb'
+import { loadFunctionsLocalEnv } from './loadLocalEnv'
+
+loadFunctionsLocalEnv()
 
 async function main(): Promise<void> {
   const uri = process.env.MONGODB_URI

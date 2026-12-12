@@ -9,7 +9,10 @@ import type { Role } from './roles'
  * pattern already used by updateUserRole. Shared here so every
  * seller/admin-gated callable added in this phase checks consistently.
  */
-export async function requireRole(request: CallableRequest, allowed: readonly Role[]): Promise<string> {
+export async function requireRoleWithRole(
+  request: CallableRequest,
+  allowed: readonly Role[],
+): Promise<{ uid: string; role: Role }> {
   if (!request.auth) {
     throw new HttpsError('unauthenticated', 'Sign in required.')
   }
@@ -18,7 +21,12 @@ export async function requireRole(request: CallableRequest, allowed: readonly Ro
   if (!role || !allowed.includes(role)) {
     throw new HttpsError('permission-denied', `Requires one of: ${allowed.join(', ')}.`)
   }
-  return request.auth.uid
+  return { uid: request.auth.uid, role }
+}
+
+export async function requireRole(request: CallableRequest, allowed: readonly Role[]): Promise<string> {
+  const { uid } = await requireRoleWithRole(request, allowed)
+  return uid
 }
 
 export function requireUid(request: CallableRequest): string {

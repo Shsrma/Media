@@ -137,10 +137,10 @@ export function ProductImageUploader({ productId, images, onChange, onImageQueue
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap gap-3">
-        {images.map((path) => (
+        {images.map((path, index) => (
           <div key={path} className="group relative h-24 w-24 overflow-hidden rounded-lg border border-border bg-muted">
             {resolvedUrls[path] ? (
-              <img src={resolvedUrls[path]} alt="" className="h-full w-full object-cover" />
+              <img src={resolvedUrls[path]} alt={`Product image ${index + 1}`} className="h-full w-full object-cover" />
             ) : (
               <div className="flex h-full w-full items-center justify-center">
                 <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
@@ -149,8 +149,8 @@ export function ProductImageUploader({ productId, images, onChange, onImageQueue
             <button
               type="button"
               onClick={() => handleRemove(path)}
-              aria-label="Remove image"
-              className="absolute right-1 top-1 rounded-full bg-black/60 p-1 text-white opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
+              aria-label={`Remove product image ${index + 1}`}
+              className="absolute right-1 top-1 rounded-full bg-black/70 p-1 text-white opacity-85 transition-opacity sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100"
             >
               <X className="h-3 w-3" />
             </button>

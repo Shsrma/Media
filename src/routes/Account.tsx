@@ -8,7 +8,7 @@ export function Account() {
     <main className="min-h-svh flex items-center justify-center px-4">
       <div className="glass-panel w-full max-w-sm rounded-lg p-8 shadow-xl">
         <h1 className="mb-1 text-xl font-semibold">My account</h1>
-        <p className="mb-6 text-sm text-muted-foreground">Phase 1 placeholder — full profile UI comes later.</p>
+        <p className="mb-6 text-sm text-muted-foreground">Signed-in account details.</p>
 
         <dl className="mb-6 space-y-2 text-sm">
           <div className="flex justify-between">

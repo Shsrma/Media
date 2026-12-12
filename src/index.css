@@ -3,28 +3,32 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
+  color-scheme: light;
   /* Light theme: white / ice blue / frosted white / cyan / turquoise / purple / magenta accents */
   --background: 210 60% 98%;
   --foreground: 230 35% 12%;
   --surface: 0 0% 100%;
   --surface-foreground: 230 35% 12%;
   --muted: 210 40% 94%;
-  --muted-foreground: 225 15% 40%;
-  --border: 210 30% 88%;
-  --glass-bg: 210 60% 98%;
-  --glass-border: 210 40% 85%;
+  --muted-foreground: 225 18% 36%;
+  --border: 210 30% 86%;
+  --glass-bg: 0 0% 100%;
+  --glass-border: 210 40% 84%;
 
-  --primary: 189 94% 43%; /* cyan */
+  /* Darkened cyan/teal in light mode to satisfy WCAG AA >= 4.5:1 with white text */
+  --primary: 192 91% 29%;
   --primary-foreground: 0 0% 100%;
-  --secondary: 172 66% 40%; /* turquoise */
-  --accent: 271 76% 53%; /* purple */
-  --accent-2: 322 70% 52%; /* magenta */
-  --ring: 189 94% 43%;
+  --secondary: 173 72% 26%;
+  --accent: 271 76% 48%;
+  --accent-2: 322 70% 45%;
+  --emerald: 160 72% 32%;
+  --ring: 192 91% 29%;
 
   --radius: 1rem;
 }
 
 .dark {
+  color-scheme: dark;
   /* Dark theme: midnight navy / cyan / turquoise / electric blue / purple / violet / magenta / emerald */
   --background: 230 45% 7%; /* midnight navy */
   --foreground: 210 40% 96%;
@@ -33,7 +37,7 @@
   --muted: 230 30% 16%;
   --muted-foreground: 215 20% 70%;
   --border: 230 25% 22%;
-  --glass-bg: 230 45% 10%;
+  --glass-bg: 230 45% 11%;
   --glass-border: 230 30% 28%;
 
   --primary: 189 94% 55%; /* cyan */
@@ -58,6 +62,7 @@
   --color-secondary: hsl(var(--secondary));
   --color-accent: hsl(var(--accent));
   --color-accent-2: hsl(var(--accent-2));
+  --color-emerald: hsl(var(--emerald));
   --color-ring: hsl(var(--ring));
   --radius-lg: var(--radius);
 }
@@ -69,6 +74,11 @@
 
   body {
     @apply bg-background text-foreground;
+    background-image:
+      radial-gradient(at 15% 10%, color-mix(in oklab, hsl(var(--primary)) 12%, transparent) 0px, transparent 50%),
+      radial-gradient(at 85% 20%, color-mix(in oklab, hsl(var(--accent)) 10%, transparent) 0px, transparent 45%),
+      radial-gradient(at 50% 90%, color-mix(in oklab, hsl(var(--secondary)) 10%, transparent) 0px, transparent 50%);
+    background-attachment: fixed;
     font-family: system-ui, 'Segoe UI', Roboto, sans-serif;
     min-height: 100svh;
   }
@@ -76,8 +86,8 @@
 
 @layer components {
   .glass-panel {
-    background: color-mix(in oklab, hsl(var(--glass-bg)) 65%, transparent);
-    border: 1px solid color-mix(in oklab, hsl(var(--glass-border)) 80%, transparent);
+    background: color-mix(in oklab, hsl(var(--glass-bg)) 72%, transparent);
+    border: 1px solid color-mix(in oklab, hsl(var(--glass-border)) 82%, transparent);
     backdrop-filter: blur(16px) saturate(160%);
     -webkit-backdrop-filter: blur(16px) saturate(160%);
   }

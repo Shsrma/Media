@@ -31,6 +31,17 @@ export async function createCategory(category: Omit<CategoryDoc, 'createdAt' | '
   return ref.id
 }
 
+export async function createCategoryWithId(
+  id: string,
+  category: Omit<CategoryDoc, 'createdAt' | 'updatedAt'>,
+): Promise<void> {
+  await setDoc(doc(typedCollection<CategoryDoc>('categories'), id), {
+    ...category,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  } as never)
+}
+
 export async function updateCategory(id: string, patch: Partial<Omit<CategoryDoc, 'createdAt' | 'updatedAt'>>): Promise<void> {
   return categoriesRepository.update(id, patch as Partial<CategoryDoc>)
 }

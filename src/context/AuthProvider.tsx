@@ -20,8 +20,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const unsubscribe = subscribeToAuthState(async (nextUser) => {
       setUser(nextUser)
-      setRole(nextUser ? await getCurrentRole(nextUser) : null)
-      setInitializing(false)
+      if (!nextUser) {
+        setRole(null)
+        setInitializing(false)
+        return
+      }
+      try {
+        setRole(await getCurrentRole(nextUser))
+      } catch {
+        setRole(null)
+      } finally {
+        setInitializing(false)
+      }
     })
     return unsubscribe
   }, [])

@@ -4,8 +4,10 @@ import { ArrowLeft, FileText, Loader2 } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Label } from '@/components/ui/label'
 import { Select } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
+import { Textarea } from '@/components/ui/textarea'
 import { Alert } from '@/components/ui/alert'
 import { useToast } from '@/hooks/useToast'
 import { customRequestsRepository } from '@/lib/repositories/customRequests'
@@ -30,6 +32,7 @@ export function CustomRequestDetailRoute() {
   const [attachmentUrls, setAttachmentUrls] = useState<Record<string, string>>({})
   const [attachmentErrors, setAttachmentErrors] = useState<Record<string, string>>({})
   const [newStatus, setNewStatus] = useState<(typeof SETTABLE_STATUSES)[number]>('under_review')
+  const [statusNote, setStatusNote] = useState('')
   const [changingStatus, setChangingStatus] = useState(false)
   const [reloadToken, setReloadToken] = useState(0)
   const { showToast } = useToast()
@@ -45,9 +48,14 @@ export function CustomRequestDetailRoute() {
           setState({ status: 'not-found' })
           return
         }
-        return getDoc(userDoc(request.customerId)).then((customerSnap) => {
-          if (active) setState({ status: 'ready', request, customer: customerSnap.exists() ? customerSnap.data() : null })
-        })
+        return getDoc(userDoc(request.customerId))
+          .then((customerSnap) => {
+            if (active) setState({ status: 'ready', request, customer: customerSnap.exists() ? customerSnap.data() : null })
+          })
+          .catch(() => {
+            // Gracefully render the request even if the customer profile doc is unavailable.
+            if (active) setState({ status: 'ready', request, customer: null })
+          })
       })
       .catch((error: unknown) => {
         if (active) setState({ status: 'error', message: error instanceof Error ? error.message : 'Failed to load request.' })
@@ -101,8 +109,14 @@ export function CustomRequestDetailRoute() {
     if (!id) return
     setChangingStatus(true)
     try {
-      await updateCustomRequestStatusFn({ requestId: id, newStatus })
+      const trimmedNote = statusNote.trim()
+      await updateCustomRequestStatusFn({
+        requestId: id,
+        newStatus,
+        note: trimmedNote || undefined,
+      })
       showToast({ variant: 'success', title: `Status updated to ${newStatus.replace(/_/g, ' ')}.` })
+      setStatusNote('')
       load()
     } catch (error) {
       showToast({
@@ -255,18 +269,38 @@ export function CustomRequestDetailRoute() {
                 Status changes go through the server-side <code>updateCustomRequestStatus</code> function, never a
                 direct write — every change is audit-logged and notifies the customer.
               </p>
-              <Select value={newStatus} onChange={(e) => setNewStatus(e.target.value as typeof newStatus)}>
-                {SETTABLE_STATUSES.map((s) => (
-                  <option key={s} value={s}>
-                    {s.replace(/_/g, ' ')}
-                  </option>
-                ))}
-              </Select>
+              <div>
+                <Label htmlFor="request-status">Next status</Label>
+                <Select
+                  id="request-status"
+                  value={newStatus}
+                  disabled={request.status === 'quoted' || request.status === 'converted'}
+                  onChange={(e) => setNewStatus(e.target.value as typeof newStatus)}
+                >
+                  {SETTABLE_STATUSES.map((s) => (
+                    <option key={s} value={s}>
+                      {s.replace(/_/g, ' ')}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+              <div>
+                <Label htmlFor="request-status-note">Note for customer / audit log (optional)</Label>
+                <Textarea
+                  id="request-status-note"
+                  placeholder="Optional reason or review note…"
+                  value={statusNote}
+                  disabled={request.status === 'quoted' || request.status === 'converted'}
+                  onChange={(e) => setStatusNote(e.target.value)}
+                />
+              </div>
               <Button
                 type="button"
                 className="w-full"
                 loading={changingStatus}
-                disabled={request.status === 'quoted' || request.status === 'converted'}
+                disabled={
+                  request.status === 'quoted' || request.status === 'converted' || newStatus === request.status
+                }
                 onClick={handleStatusChange}
               >
                 Update status

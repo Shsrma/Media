@@ -24,7 +24,8 @@ export function ProductList() {
   const [state, setState] = useState<LoadState>({ status: 'loading' })
   const [search, setSearch] = useState('')
   const [categoryFilter, setCategoryFilter] = useState('')
-  const [availabilityFilter, setAvailabilityFilter] = useState<'all' | 'active' | 'archived'>('all')
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'archived'>('all')
+  const [availabilityFilter, setAvailabilityFilter] = useState<'all' | 'in_stock' | 'made_to_order' | 'out_of_stock'>('all')
   const [page, setPage] = useState(0)
   const [reloadToken, setReloadToken] = useState(0)
   const { showToast } = useToast()
@@ -55,11 +56,12 @@ export function ProductList() {
         return false
       }
       if (categoryFilter && p.categoryId !== categoryFilter) return false
-      if (availabilityFilter === 'active' && !p.isActive) return false
-      if (availabilityFilter === 'archived' && p.isActive) return false
+      if (statusFilter === 'active' && !p.isActive) return false
+      if (statusFilter === 'archived' && p.isActive) return false
+      if (availabilityFilter !== 'all' && (p.availabilityStatus ?? 'in_stock') !== availabilityFilter) return false
       return true
     })
-  }, [state, search, categoryFilter, availabilityFilter])
+  }, [state, search, categoryFilter, statusFilter, availabilityFilter])
 
   const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))
   const safePage = Math.min(page, pageCount - 1)
@@ -130,6 +132,20 @@ export function ProductList() {
             ))}
           </Select>
           <Select
+            aria-label="Filter by publish status"
+            value={statusFilter}
+            onChange={(e) => {
+              setStatusFilter(e.target.value as typeof statusFilter)
+              setPage(0)
+            }}
+            className="sm:w-40"
+          >
+            <option value="all">All statuses</option>
+            <option value="active">Active</option>
+            <option value="archived">Archived</option>
+          </Select>
+          <Select
+            aria-label="Filter by availability"
             value={availabilityFilter}
             onChange={(e) => {
               setAvailabilityFilter(e.target.value as typeof availabilityFilter)
@@ -137,9 +153,10 @@ export function ProductList() {
             }}
             className="sm:w-44"
           >
-            <option value="all">All statuses</option>
-            <option value="active">Active</option>
-            <option value="archived">Archived</option>
+            <option value="all">All availability</option>
+            <option value="in_stock">In stock</option>
+            <option value="made_to_order">Made to order</option>
+            <option value="out_of_stock">Out of stock</option>
           </Select>
         </div>
       )}
@@ -201,7 +218,11 @@ export function ProductList() {
                     <Link to={`/seller/products/${p.id}/edit`} className="font-medium hover:text-primary">
                       {p.title}
                     </Link>
-                    {p.isFeatured && <Star className="ml-1.5 inline h-3.5 w-3.5 text-amber-500" />}
+                    {p.isFeatured && (
+                      <span title="Featured product">
+                        <Star aria-label="Featured product" className="ml-1.5 inline h-3.5 w-3.5 text-amber-500" />
+                      </span>
+                    )}
                     <div className="text-xs text-muted-foreground">{p.slug}</div>
                   </td>
                   <td className="px-4 py-3 text-muted-foreground">{categoryName(p.categoryId) ?? '—'}</td>

@@ -1,7 +1,7 @@
 import { HttpsError, onCall } from 'firebase-functions/v2/https'
 import { findFirebaseUserByEmail, revokeFirebaseRefreshTokens } from './firebaseAuthAccess'
 import { getDb } from './db/connection'
-import { requireMongoRole } from './mongoAuth'
+import { requireMongoAuthenticated, requireMongoRole } from './mongoAuth'
 import {
   countActiveStaff,
   deactivateUser,
@@ -145,6 +145,25 @@ export const updateStaffPermissions = onCall(async (request) => {
 })
 
 /**
+ * Returns the caller's live MongoDB role and permission profile (read fresh from
+ * MongoDB, after verifying live Firebase Auth status via `requireMongoAuthenticated`).
+ */
+export const getMyProfile = onCall(async (request) => {
+  const caller = await requireMongoAuthenticated(request)
+  return {
+    ok: true as const,
+    profile: {
+      firebaseUid: caller.user.firebaseUid,
+      email: caller.user.email,
+      name: caller.user.name,
+      role: caller.user.role,
+      permissions: caller.user.permissions,
+      isActive: caller.user.isActive,
+    },
+  }
+})
+
+/**
  * godAdmin/superAdmin only. Frees the deactivated account's staff seat,
  * immediately revokes its Firebase refresh tokens (so an already-issued ID
  * token cannot keep working for up to an hour after deactivation — project
@@ -190,4 +209,23 @@ export const deactivateStaffAccount = onCall(async (request) => {
   })
 
   return { ok: true as const }
+})
+
+/**
+ * Returns the caller's live MongoDB role and permission profile (read fresh from
+ * MongoDB, after verifying live Firebase Auth status via `requireMongoAuthenticated`).
+ */
+export const getMyProfile = onCall(async (request) => {
+  const caller = await requireMongoAuthenticated(request)
+  return {
+    ok: true as const,
+    profile: {
+      firebaseUid: caller.user.firebaseUid,
+      email: caller.user.email,
+      name: caller.user.name,
+      role: caller.user.role,
+      permissions: caller.user.permissions,
+      isActive: caller.user.isActive,
+    },
+  }
 })

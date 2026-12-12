@@ -195,7 +195,10 @@ service cloud.firestore {
       allow update: if (isSignedIn()
             && resource.data.customerId == request.auth.uid
             && resource.data.moderationStatus == 'pending'
-            && request.resource.data.customerId == request.auth.uid
+            && unchanged('customerId')
+            && unchanged('orderId')
+            && unchanged('productId')
+            && unchanged('createdAt')
             && request.resource.data.moderationStatus == 'pending'
             && request.resource.data.isVerifiedPurchase == false)
         || (isSeller()

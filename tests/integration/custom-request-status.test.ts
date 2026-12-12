@@ -96,7 +96,7 @@ describe('updateCustomRequestStatus — the only authorized way a seller changes
 
   it('an authorized seller can reject a request, and a notification is created for the customer', async () => {
     await signInAs(sellerEmail)
-    const result = await updateCustomRequestStatus({ requestId, newStatus: 'rejected' })
+    const result = await updateCustomRequestStatus({ requestId, newStatus: 'rejected', note: 'Missing dimensions' })
     expect(result.data.newStatus).toBe('rejected')
     await signOut(auth)
 
@@ -106,5 +106,28 @@ describe('updateCustomRequestStatus — the only authorized way a seller changes
       .where('type', '==', 'custom_request_status_changed')
       .get()
     expect(notifications.size).toBeGreaterThan(0)
+    expect(notifications.docs.some((d) => String(d.data().body).includes('Missing dimensions'))).toBe(true)
+  })
+
+  it('rejects changing a request that is already quoted or converted', async () => {
+    const quotedId = `req-quoted-${randomUUID()}`
+    await testAdminDb.collection('customRequests').doc(quotedId).set({
+      customerId: customerUid,
+      title: 'Already quoted',
+      description: 'Locked',
+      status: 'quoted',
+      quotationId: 'quote-1',
+    })
+    await signInAs(sellerEmail)
+    await expect(updateCustomRequestStatus({ requestId: quotedId, newStatus: 'rejected' })).rejects.toThrow()
+    await expect(updateCustomRequestStatus({ requestId: 'bad/id', newStatus: 'under_review' })).rejects.toThrow()
+    await signOut(auth)
+  })
+
+  it('rejects a no-op status update to the same status', async () => {
+    await signInAs(sellerEmail)
+    await updateCustomRequestStatus({ requestId, newStatus: 'under_review' })
+    await expect(updateCustomRequestStatus({ requestId, newStatus: 'under_review' })).rejects.toThrow()
+    await signOut(auth)
   })
 })

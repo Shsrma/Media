@@ -1,4 +1,4 @@
-import { useCallback, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import { CheckCircle2, AlertTriangle, Info, X } from 'lucide-react'
@@ -14,8 +14,14 @@ const classMap: Record<Toast['variant'], string> = {
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([])
+  const timersRef = useRef<Map<string, number>>(new Map())
 
   const dismissToast = useCallback((id: string) => {
+    const timer = timersRef.current.get(id)
+    if (timer !== undefined) {
+      window.clearTimeout(timer)
+      timersRef.current.delete(id)
+    }
     setToasts((prev) => prev.filter((t) => t.id !== id))
   }, [])
 
@@ -23,22 +29,38 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     (toast: Omit<Toast, 'id'>) => {
       const id = crypto.randomUUID()
       setToasts((prev) => [...prev, { ...toast, id }])
-      setTimeout(() => dismissToast(id), 5000)
+      const timer = window.setTimeout(() => dismissToast(id), 5000)
+      timersRef.current.set(id, timer)
     },
     [dismissToast],
   )
+
+  useEffect(() => {
+    const timers = timersRef.current
+    return () => {
+      for (const timer of timers.values()) {
+        window.clearTimeout(timer)
+      }
+      timers.clear()
+    }
+  }, [])
 
   return (
     <ToastContext.Provider value={{ toasts, showToast, dismissToast }}>
       {children}
       {createPortal(
-        <div className="fixed bottom-4 right-4 z-[100] flex w-full max-w-sm flex-col gap-2">
+        <div
+          aria-live="polite"
+          role="status"
+          className="fixed bottom-20 left-4 right-4 z-[100] flex flex-col gap-2 sm:left-auto sm:right-4 sm:w-full sm:max-w-sm lg:bottom-4"
+        >
           <AnimatePresence>
             {toasts.map((toast) => {
               const Icon = iconMap[toast.variant]
               return (
                 <motion.div
                   key={toast.id}
+                  role={toast.variant === 'error' ? 'alert' : undefined}
                   initial={{ opacity: 0, y: 12, scale: 0.98 }}
                   animate={{ opacity: 1, y: 0, scale: 1 }}
                   exit={{ opacity: 0, scale: 0.98 }}

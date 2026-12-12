@@ -1,6 +1,7 @@
 export interface CategoryFormValues {
   name: string
   slug: string
+  sortOrder?: number | null
 }
 
 export type CategoryFormErrors = Partial<Record<keyof CategoryFormValues, string>>
@@ -16,6 +17,11 @@ export function validateCategoryForm(values: CategoryFormValues): CategoryFormEr
     errors.slug = 'Slug is required.'
   } else if (!SLUG_PATTERN.test(values.slug.trim())) {
     errors.slug = 'Slug must be lowercase letters, numbers, and hyphens only.'
+  }
+  if (values.sortOrder !== undefined && values.sortOrder !== null) {
+    if (!Number.isSafeInteger(values.sortOrder) || values.sortOrder < 0) {
+      errors.sortOrder = 'Display order must be zero or a positive whole number.'
+    }
   }
   return errors
 }

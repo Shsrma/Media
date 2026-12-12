@@ -97,27 +97,61 @@ function MaterialFormFields({
     <form onSubmit={handleSubmit} className="space-y-4">
       <div>
         <Label htmlFor="mat-name">Name</Label>
-        <Input id="mat-name" placeholder="e.g. Acrylic, MDF, Sunboard" value={name} onChange={(e) => setName(e.target.value)} />
-        {errors.name && <p className="mt-1 text-xs text-red-500">{errors.name}</p>}
+        <Input
+          id="mat-name"
+          placeholder="e.g. Acrylic, MDF, Sunboard"
+          value={name}
+          aria-invalid={Boolean(errors.name)}
+          aria-describedby={errors.name ? 'mat-name-error' : undefined}
+          onChange={(e) => setName(e.target.value)}
+        />
+        {errors.name && (
+          <p id="mat-name-error" className="mt-1 text-xs text-red-500">
+            {errors.name}
+          </p>
+        )}
       </div>
       <div>
         <Label htmlFor="mat-desc">Description</Label>
         <Textarea id="mat-desc" value={description} onChange={(e) => setDescription(e.target.value)} />
       </div>
-      <div className="grid grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div>
           <Label htmlFor="mat-unit">Unit</Label>
-          <Select id="mat-unit" value={unit} onChange={(e) => setUnit(e.target.value as MaterialDoc['unit'])}>
+          <Select
+            id="mat-unit"
+            value={unit}
+            aria-invalid={Boolean(errors.unit)}
+            aria-describedby={errors.unit ? 'mat-unit-error' : undefined}
+            onChange={(e) => setUnit(e.target.value as MaterialDoc['unit'])}
+          >
             <option value="sheet">Sheet</option>
             <option value="sqft">Sq. ft</option>
             <option value="piece">Piece</option>
           </Select>
-          {errors.unit && <p className="mt-1 text-xs text-red-500">{errors.unit}</p>}
+          {errors.unit && (
+            <p id="mat-unit-error" className="mt-1 text-xs text-red-500">
+              {errors.unit}
+            </p>
+          )}
         </div>
         <div>
           <Label htmlFor="mat-cost">Cost per unit (₹)</Label>
-          <Input id="mat-cost" type="number" min="0" step="0.01" value={costRupees} onChange={(e) => setCostRupees(e.target.value)} />
-          {errors.costPerUnitPaise && <p className="mt-1 text-xs text-red-500">{errors.costPerUnitPaise}</p>}
+          <Input
+            id="mat-cost"
+            type="number"
+            min="0"
+            step="0.01"
+            value={costRupees}
+            aria-invalid={Boolean(errors.costPerUnitPaise)}
+            aria-describedby={errors.costPerUnitPaise ? 'mat-cost-error' : undefined}
+            onChange={(e) => setCostRupees(e.target.value)}
+          />
+          {errors.costPerUnitPaise && (
+            <p id="mat-cost-error" className="mt-1 text-xs text-red-500">
+              {errors.costPerUnitPaise}
+            </p>
+          )}
         </div>
       </div>
       <div>

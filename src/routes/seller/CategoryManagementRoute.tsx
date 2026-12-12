@@ -22,6 +22,8 @@ export function CategoryManagementRoute() {
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editing, setEditing] = useState<(CategoryDoc & { id: string }) | undefined>(undefined)
   const [archiveConfirm, setArchiveConfirm] = useState<{ category: CategoryDoc & { id: string }; productCount: number } | null>(null)
+  const [checkingArchiveId, setCheckingArchiveId] = useState<string | null>(null)
+  const [archiving, setArchiving] = useState(false)
   const [reloadToken, setReloadToken] = useState(0)
   const { showToast } = useToast()
 
@@ -45,12 +47,24 @@ export function CategoryManagementRoute() {
   }
 
   async function requestArchive(category: CategoryDoc & { id: string }) {
-    const productCount = await countProductsInCategory(category.id)
-    setArchiveConfirm({ category, productCount })
+    setCheckingArchiveId(category.id)
+    try {
+      const productCount = await countProductsInCategory(category.id)
+      setArchiveConfirm({ category, productCount })
+    } catch (error) {
+      showToast({
+        variant: 'error',
+        title: 'Could not check category products',
+        description: error instanceof Error ? error.message : 'Unknown error.',
+      })
+    } finally {
+      setCheckingArchiveId(null)
+    }
   }
 
   async function confirmArchive() {
     if (!archiveConfirm) return
+    setArchiving(true)
     try {
       await archiveCategory(archiveConfirm.category.id)
       showToast({ variant: 'success', title: `${archiveConfirm.category.name} archived.` })
@@ -62,6 +76,8 @@ export function CategoryManagementRoute() {
         title: 'Could not archive category',
         description: error instanceof Error ? error.message : 'Unknown error.',
       })
+    } finally {
+      setArchiving(false)
     }
   }
 
@@ -124,7 +140,14 @@ export function CategoryManagementRoute() {
           title="No categories yet"
           description='Create categories such as "Acrylic Products", "MDF Products", "Name Plates", or "LED Boards" to organize your products.'
           action={
-            <Button type="button" size="sm" onClick={() => setDialogOpen(true)}>
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => {
+                setEditing(undefined)
+                setDialogOpen(true)
+              }}
+            >
               <Plus className="h-4 w-4" /> Add category
             </Button>
           }
@@ -166,7 +189,13 @@ export function CategoryManagementRoute() {
                         <Pencil className="h-3.5 w-3.5" /> Edit
                       </Button>
                       {c.isActive ? (
-                        <Button type="button" size="sm" variant="ghost" onClick={() => requestArchive(c)}>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          loading={checkingArchiveId === c.id}
+                          onClick={() => requestArchive(c)}
+                        >
                           <Archive className="h-3.5 w-3.5" /> Archive
                         </Button>
                       ) : (
@@ -207,7 +236,7 @@ export function CategoryManagementRoute() {
           <Button type="button" variant="outline" onClick={() => setArchiveConfirm(null)}>
             Cancel
           </Button>
-          <Button type="button" variant="destructive" onClick={confirmArchive}>
+          <Button type="button" variant="destructive" loading={archiving} onClick={confirmArchive}>
             Archive
           </Button>
         </div>

@@ -63,6 +63,21 @@ describe('validateProductForm', () => {
   it('rejects a fractional stock quantity', () => {
     expect(validateProductForm({ ...validInput, stockQty: 1.5 }).stockQty).toBeDefined()
   })
+
+  it('rejects negative or non-finite dimensions', () => {
+    expect(
+      validateProductForm({ ...validInput, dimensions: { widthCm: -1, heightCm: 10, depthCm: null, notes: '' } }).dimensions,
+    ).toBeDefined()
+    expect(
+      validateProductForm({ ...validInput, dimensions: { widthCm: 10, heightCm: 20, depthCm: 0.5, notes: 'ok' } }).dimensions,
+    ).toBeUndefined()
+  })
+
+  it('rejects variant options with blank names or empty values', () => {
+    expect(validateProductForm({ ...validInput, variantOptions: [{ name: '', values: ['6in'] }] }).variantOptions).toBeDefined()
+    expect(validateProductForm({ ...validInput, variantOptions: [{ name: 'Size', values: [] }] }).variantOptions).toBeDefined()
+    expect(validateProductForm({ ...validInput, variantOptions: [{ name: 'Size', values: ['6in', '8in'] }] }).variantOptions).toBeUndefined()
+  })
 })
 
 describe('slugify', () => {

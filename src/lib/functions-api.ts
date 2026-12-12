@@ -122,4 +122,37 @@ export const updateCustomRequestStatusFn = httpsCallable<
   { ok: true; previousStatus: string; newStatus: string }
 >(functions, 'updateCustomRequestStatus')
 
+export type MongoRole = 'godAdmin' | 'superAdmin' | 'staff' | 'customer'
+
+export interface MongoUserProfile {
+  firebaseUid: string
+  email: string
+  name: string
+  role: MongoRole
+  permissions: string[]
+  isActive: boolean
+}
+
+export const bootstrapGodAdminFn = httpsCallable<{ secret: string }, { ok: true }>(functions, 'bootstrapGodAdmin')
+
+export const createStaffAccountFn = httpsCallable<
+  { email: string; permissions: string[] },
+  { ok: true; firebaseUid: string }
+>(functions, 'createStaffAccount')
+
+export const updateStaffPermissionsFn = httpsCallable<
+  { targetFirebaseUid: string; permissions: string[] },
+  { ok: true }
+>(functions, 'updateStaffPermissions')
+
+export const deactivateStaffAccountFn = httpsCallable<
+  { targetFirebaseUid: string },
+  { ok: true }
+>(functions, 'deactivateStaffAccount')
+
+export const getMyProfileFn = httpsCallable<
+  void,
+  { ok: true; profile: MongoUserProfile }
+>(functions, 'getMyProfile')
+
 export type { QuotationCostBreakdown }
