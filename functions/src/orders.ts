@@ -9,7 +9,14 @@ import {
   TERMINAL_ORDER_STATUSES,
   type OrderStatus,
 } from './orderStatus'
-import { requireNonEmptyString, requireShippingAddress } from './validation'
+import { optionalString, requireNonEmptyString, requirePositiveInt, requireShippingAddress } from './validation'
+
+const CATALOGUE_PAYMENT_METHODS = ['cash', 'upi', 'bank_transfer'] as const
+type CataloguePaymentMethod = (typeof CATALOGUE_PAYMENT_METHODS)[number]
+
+function isValidPaymentMethod(value: unknown): value is CataloguePaymentMethod {
+  return typeof value === 'string' && (CATALOGUE_PAYMENT_METHODS as readonly string[]).includes(value)
+}
 
 /**
  * Converts an accepted quotation into an order inside one transaction, with
@@ -185,4 +192,212 @@ export const updateOrderStatus = onCall({ region: 'asia-south1' }, async (reques
   }
 
   return { ok: true, previousStatus, newStatus }
+})
+
+interface NormalizedOrderItemInput {
+  productId: string
+  quantity: number
+  selectedMaterial: string | null
+  selectedThickness: string | null
+  selectedVariants: Record<string, string> | null
+  customizationNote: string | null
+}
+
+function parseOrderItems(raw: unknown): NormalizedOrderItemInput[] {
+  if (!Array.isArray(raw) || raw.length === 0) {
+    throw new HttpsError('invalid-argument', 'items must be a non-empty array.')
+  }
+  if (raw.length > 50) {
+    throw new HttpsError('invalid-argument', 'An order cannot contain more than 50 line items.')
+  }
+
+  return raw.map((entry, idx) => {
+    if (typeof entry !== 'object' || entry === null) {
+      throw new HttpsError('invalid-argument', `items[${idx}] must be an object.`)
+    }
+    const item = entry as Record<string, unknown>
+    const productId = requireNonEmptyString(item.productId, `items[${idx}].productId`).trim()
+    if (productId.includes('/')) {
+      throw new HttpsError('invalid-argument', `items[${idx}].productId is invalid.`)
+    }
+    const quantity = requirePositiveInt(item.quantity, `items[${idx}].quantity`)
+    if (quantity > 100) {
+      throw new HttpsError('invalid-argument', `items[${idx}].quantity cannot exceed 100.`)
+    }
+
+    let selectedVariants: Record<string, string> | null = null
+    if (item.selectedVariants && typeof item.selectedVariants === 'object' && !Array.isArray(item.selectedVariants)) {
+      const cleaned: Record<string, string> = {}
+      for (const [k, v] of Object.entries(item.selectedVariants as Record<string, unknown>)) {
+        if (typeof v === 'string' && v.trim()) {
+          cleaned[k.trim().slice(0, 80)] = v.trim().slice(0, 120)
+        }
+      }
+      if (Object.keys(cleaned).length > 0) selectedVariants = cleaned
+    }
+
+    const rawNote = optionalString(item.customizationNote)
+    return {
+      productId,
+      quantity,
+      selectedMaterial: optionalString(item.selectedMaterial)?.trim().slice(0, 120) ?? null,
+      selectedThickness: optionalString(item.selectedThickness)?.trim().slice(0, 80) ?? null,
+      selectedVariants,
+      customizationNote: rawNote ? rawNote.trim().slice(0, 500) : null,
+    }
+  })
+}
+
+/**
+ * Customer-facing catalogue checkout. Always computes line totals, subtotal,
+ * and final total server-side from live `products` documents in one Firestore
+ * transaction, validates availability/stock, decrements `stockQty` atomically
+ * when tracked, and freezes `itemsSnapshot` on the new order.
+ */
+export const placeCatalogueOrder = onCall({ region: 'asia-south1' }, async (request) => {
+  const uid = requireUid(request)
+  const data = request.data ?? {}
+  const items = parseOrderItems(data.items)
+  const shippingAddress = requireShippingAddress(data.shippingAddress)
+  const paymentMethod = data.paymentMethod
+
+  if (!isValidPaymentMethod(paymentMethod)) {
+    throw new HttpsError('invalid-argument', 'paymentMethod must be one of cash, upi, bank_transfer.')
+  }
+
+  const orderRef = adminDb.collection('orders').doc()
+  const uniqueProductIds = Array.from(new Set(items.map((item) => item.productId)))
+
+  const { totalPaise, itemCount } = await adminDb.runTransaction(async (tx) => {
+    // Firestore transactions require all reads before any writes.
+    const productRefs = uniqueProductIds.map((id) => adminDb.collection('products').doc(id))
+    const productSnaps = await Promise.all(productRefs.map((ref) => tx.get(ref)))
+    const productMap = new Map<string, FirebaseFirestore.DocumentData>()
+
+    for (let i = 0; i < uniqueProductIds.length; i += 1) {
+      const snap = productSnaps[i]
+      if (!snap.exists) {
+        throw new HttpsError('not-found', `Product "${uniqueProductIds[i]}" was not found.`)
+      }
+      productMap.set(uniqueProductIds[i], snap.data()!)
+    }
+
+    // Aggregate quantities per productId so duplicate product rows with
+    // different variant options are still checked against total stock.
+    const requestedQtyByProduct = new Map<string, number>()
+    for (const item of items) {
+      requestedQtyByProduct.set(item.productId, (requestedQtyByProduct.get(item.productId) ?? 0) + item.quantity)
+    }
+
+    for (const [productId, totalQty] of requestedQtyByProduct.entries()) {
+      const product = productMap.get(productId)!
+      if (product.isActive !== true) {
+        throw new HttpsError('failed-precondition', `Product "${product.title ?? productId}" is not available.`)
+      }
+      if (product.availabilityStatus === 'out_of_stock') {
+        throw new HttpsError('failed-precondition', `Product "${product.title ?? productId}" is out of stock.`)
+      }
+      if (typeof product.basePricePaise !== 'number' || !Number.isSafeInteger(product.basePricePaise) || product.basePricePaise <= 0) {
+        throw new HttpsError('failed-precondition', `Product "${product.title ?? productId}" has invalid pricing.`)
+      }
+      if (product.stockQty !== null && product.stockQty !== undefined) {
+        if (typeof product.stockQty !== 'number' || product.stockQty < totalQty) {
+          throw new HttpsError(
+            'failed-precondition',
+            `Insufficient stock for "${product.title ?? productId}" (available: ${product.stockQty ?? 0}).`,
+          )
+        }
+      }
+    }
+
+    let subtotalPaise = 0
+    const itemsSnapshot = items.map((item) => {
+      const product = productMap.get(item.productId)!
+      const unitPricePaise = product.basePricePaise as number
+      const lineTotalPaise = unitPricePaise * item.quantity
+      subtotalPaise += lineTotalPaise
+      const images = Array.isArray(product.images) ? product.images : []
+      return {
+        productId: item.productId,
+        title: (product.title as string) ?? 'Product',
+        slug: (product.slug as string) ?? '',
+        imagePath: typeof images[0] === 'string' ? images[0] : null,
+        unitPricePaise,
+        quantity: item.quantity,
+        lineTotalPaise,
+        selectedMaterial: item.selectedMaterial,
+        selectedThickness: item.selectedThickness,
+        selectedVariants: item.selectedVariants,
+        customizationNote: item.customizationNote,
+      }
+    })
+
+    for (const [productId, totalQty] of requestedQtyByProduct.entries()) {
+      const product = productMap.get(productId)!
+      if (typeof product.stockQty === 'number') {
+        const nextStock = product.stockQty - totalQty
+        const updatePayload: Record<string, unknown> = {
+          stockQty: nextStock,
+          updatedAt: FieldValue.serverTimestamp(),
+        }
+        if (nextStock === 0 && product.availabilityStatus === 'in_stock') {
+          updatePayload.availabilityStatus = 'out_of_stock'
+        }
+        tx.update(adminDb.collection('products').doc(productId), updatePayload)
+      }
+    }
+
+    tx.set(orderRef, {
+      customerId: uid,
+      sellerId: null,
+      source: 'catalogue',
+      quotationSnapshot: null,
+      itemsSnapshot,
+      shippingAddress,
+      preferredPaymentMethod: paymentMethod,
+      subtotalPaise,
+      shippingPaise: 0,
+      taxPaise: 0,
+      discountPaise: 0,
+      totalPaise: subtotalPaise,
+      couponCode: null,
+      status: 'new' satisfies OrderStatus,
+      paymentStatus: 'unpaid',
+      designApproval: null,
+      createdAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
+    })
+
+    tx.set(orderRef.collection('orderEvents').doc(), {
+      type: 'status_change',
+      actorId: uid,
+      fromStatus: null,
+      toStatus: 'new',
+      note: `Order placed via catalogue checkout (preferred payment: ${paymentMethod.replace(/_/g, ' ')}).`,
+      attachments: null,
+      createdAt: FieldValue.serverTimestamp(),
+    })
+
+    return { totalPaise: subtotalPaise, itemCount: items.reduce((sum, it) => sum + it.quantity, 0) }
+  })
+
+  await writeAuditLog({
+    actorId: uid,
+    actorRole: 'customer',
+    action: 'catalogue_order_placed',
+    targetType: 'order',
+    targetId: orderRef.id,
+    after: { totalPaise, itemCount, paymentMethod },
+  })
+
+  await createNotification({
+    userId: uid,
+    channel: 'in_app',
+    type: 'order_placed',
+    title: 'Order placed',
+    body: `Your order of ₹${(totalPaise / 100).toFixed(2)} has been received.`,
+    data: { orderId: orderRef.id },
+  })
+
+  return { ok: true as const, orderId: orderRef.id, totalPaise }
 })

@@ -1,4 +1,4 @@
-import { doc, getCountFromServer, query, serverTimestamp, setDoc, where } from 'firebase/firestore'
+import { doc, getCountFromServer, getDocs, limit, query, serverTimestamp, setDoc, where } from 'firebase/firestore'
 import { runFirestoreOp, typedCollection } from '@/lib/firebase-firestore'
 import { createRepository } from '@/lib/repositories/createRepository'
 import type { ProductDoc } from '@/types/firestore'
@@ -82,6 +82,29 @@ export async function listAllProductsForSeller(maxItems = 500) {
     pageSize: maxItems,
   })
   return result.docs.map((d) => ({ ...d.data(), id: d.id }))
+}
+
+export async function listActiveProductsForStorefront(maxItems = 200) {
+  const result = await listActiveProductsPage(maxItems)
+  return result.docs.map((d) => ({ ...d.data(), id: d.id }))
+}
+
+export async function getActiveProductBySlug(slug: string): Promise<(ProductDoc & { id: string }) | null> {
+  return runFirestoreOp(async () => {
+    const q = query(
+      typedCollection<ProductDoc>('products'),
+      where('slug', '==', slug),
+      where('isActive', '==', true),
+      limit(1),
+    )
+    const snap = await getDocs(q)
+    if (!snap.empty) {
+      const first = snap.docs[0]
+      return { ...first.data(), id: first.id }
+    }
+    const byId = await productsRepository.get(slug)
+    return byId && byId.isActive ? byId : null
+  })
 }
 
 export async function countActiveProducts(): Promise<number> {

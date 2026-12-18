@@ -147,6 +147,7 @@ export interface OrderDoc extends WithTimestamps {
   discountPaise: number
   totalPaise: number
   couponCode: string | null
+  preferredPaymentMethod?: 'cash' | 'upi' | 'bank_transfer'
   status: OrderStatus
   paymentStatus: 'unpaid' | 'partial' | 'paid' | 'refunded'
   designApproval: { status: 'pending' | 'approved' | 'changes_requested'; approvedAt: Timestamp | null; note: string } | null

@@ -5,7 +5,7 @@ import { collection, connectFirestoreEmulator, doc, getDoc, getFirestore, setDoc
 import { connectFunctionsEmulator, getFunctions, httpsCallable } from 'firebase/functions'
 import { connectStorageEmulator, getStorage, getDownloadURL, ref, uploadBytes } from 'firebase/storage'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { cleanupTestAdminApp, createUserWithRole } from './testAdmin'
+import { cleanupTestAdminApp, createUserWithRole, testAdminDb } from './testAdmin'
 
 const PASSWORD = 'Password123!'
 const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47])
@@ -37,6 +37,10 @@ const acceptQuotation = httpsCallable<Record<string, unknown>, { ok: true; order
 const updateOrderStatus = httpsCallable<Record<string, unknown>, { ok: true }>(functions, 'updateOrderStatus')
 const recordPayment = httpsCallable<Record<string, unknown>, { ok: true; paymentStatus: string }>(functions, 'recordPayment')
 const moderateReview = httpsCallable<Record<string, unknown>, { ok: true }>(functions, 'moderateReview')
+const placeCatalogueOrder = httpsCallable<Record<string, unknown>, { ok: true; orderId: string; totalPaise: number }>(
+  functions,
+  'placeCatalogueOrder',
+)
 
 async function signInAs(email: string) {
   await signInWithEmailAndPassword(auth, email, PASSWORD)
@@ -220,6 +224,87 @@ describe('End-to-end: quotation -> order -> status -> payment -> review -> moder
   it('20. a non-seller cannot moderate a review', async () => {
     await signInAs(customerEmail)
     await expect(moderateReview({ reviewId, decision: 'approved' })).rejects.toThrow()
+    await signOut(auth)
+  })
+})
+
+describe('placeCatalogueOrder — customer catalogue checkout', () => {
+  let buyerEmail = ''
+  const trackedProductId = `cat-prod-${randomUUID()}`
+  const archivedProductId = `cat-arch-${randomUUID()}`
+
+  beforeAll(async () => {
+    const buyer = await createUserWithRole('customer')
+    buyerEmail = buyer.email
+
+    await testAdminDb.collection('products').doc(trackedProductId).set({
+      title: 'MDF Mandala',
+      slug: 'mdf-mandala',
+      basePricePaise: 150000,
+      stockQty: 5,
+      availabilityStatus: 'in_stock',
+      isActive: true,
+      images: [],
+    })
+    await testAdminDb.collection('products').doc(archivedProductId).set({
+      title: 'Archived Sign',
+      slug: 'archived-sign',
+      basePricePaise: 50000,
+      stockQty: 10,
+      availabilityStatus: 'in_stock',
+      isActive: false,
+      images: [],
+    })
+  })
+
+  it('rejects unauthenticated checkout', async () => {
+    await signOut(auth).catch(() => undefined)
+    await expect(
+      placeCatalogueOrder({
+        items: [{ productId: trackedProductId, quantity: 1 }],
+        shippingAddress: { line1: 'A', city: 'Jaipur', state: 'Rajasthan', pincode: '302012', country: 'India' },
+        paymentMethod: 'upi',
+      }),
+    ).rejects.toThrow()
+  })
+
+  it('places an order server-side, computes totals from Firestore price, and decrements stock', async () => {
+    await signInAs(buyerEmail)
+    const result = await placeCatalogueOrder({
+      items: [{ productId: trackedProductId, quantity: 2, selectedThickness: '6mm' }],
+      shippingAddress: { line1: '215-A', city: 'Jaipur', state: 'Rajasthan', pincode: '302012', country: 'India' },
+      paymentMethod: 'upi',
+    })
+    expect(result.data.ok).toBe(true)
+    expect(result.data.totalPaise).toBe(300000)
+
+    const orderSnap = await getDoc(doc(db, 'orders', result.data.orderId))
+    expect(orderSnap.exists()).toBe(true)
+    expect(orderSnap.data()?.source).toBe('catalogue')
+    expect(orderSnap.data()?.totalPaise).toBe(300000)
+
+    const prodSnap = await getDoc(doc(db, 'products', trackedProductId))
+    expect(prodSnap.data()?.stockQty).toBe(3)
+    await signOut(auth)
+  })
+
+  it('rejects ordering more than available stock or ordering an archived product', async () => {
+    await signInAs(buyerEmail)
+    await expect(
+      placeCatalogueOrder({
+        items: [{ productId: trackedProductId, quantity: 10 }],
+        shippingAddress: { line1: '215-A', city: 'Jaipur', state: 'Rajasthan', pincode: '302012', country: 'India' },
+        paymentMethod: 'cash',
+      }),
+    ).rejects.toThrow()
+
+    await expect(
+      placeCatalogueOrder({
+        items: [{ productId: archivedProductId, quantity: 1 }],
+        shippingAddress: { line1: '215-A', city: 'Jaipur', state: 'Rajasthan', pincode: '302012', country: 'India' },
+        paymentMethod: 'cash',
+      }),
+    ).rejects.toThrow()
     await signOut(auth)
   })
 })

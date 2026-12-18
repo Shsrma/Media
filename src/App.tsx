@@ -1,6 +1,7 @@
 import { lazy, Suspense } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { ProtectedRoute } from '@/components/routing/ProtectedRoute'
+import { StoreLayout } from '@/components/layout/StoreLayout'
 import { Account } from '@/routes/Account'
 import { Forbidden } from '@/routes/Forbidden'
 import { ForgotPassword } from '@/routes/ForgotPassword'
@@ -8,6 +9,21 @@ import { Home } from '@/routes/Home'
 import { Login } from '@/routes/Login'
 import { Register } from '@/routes/Register'
 import { VerifyEmail } from '@/routes/VerifyEmail'
+
+const ProductsRoute = lazy(() =>
+  import('@/routes/ProductsRoute').then((m) => ({ default: m.ProductsRoute })),
+)
+const ProductDetailRoute = lazy(() =>
+  import('@/routes/ProductDetailRoute').then((m) => ({ default: m.ProductDetailRoute })),
+)
+const CartRoute = lazy(() => import('@/routes/CartRoute').then((m) => ({ default: m.CartRoute })))
+const CheckoutRoute = lazy(() =>
+  import('@/routes/CheckoutRoute').then((m) => ({ default: m.CheckoutRoute })),
+)
+const OrdersRoute = lazy(() => import('@/routes/OrdersRoute').then((m) => ({ default: m.OrdersRoute })))
+const OrderDetailRoute = lazy(() =>
+  import('@/routes/OrderDetailRoute').then((m) => ({ default: m.OrderDetailRoute })),
+)
 
 const SellerLayout = lazy(() =>
   import('@/components/layout/SellerLayout').then((m) => ({ default: m.SellerLayout })),
@@ -42,7 +58,19 @@ function App() {
     <BrowserRouter>
       <Suspense fallback={<RouteLoadingFallback />}>
         <Routes>
-          <Route path="/" element={<Home />} />
+          <Route element={<StoreLayout />}>
+            <Route path="/" element={<Home />} />
+            <Route path="/products" element={<ProductsRoute />} />
+            <Route path="/products/:slug" element={<ProductDetailRoute />} />
+            <Route path="/cart" element={<CartRoute />} />
+
+            <Route element={<ProtectedRoute />}>
+              <Route path="/checkout" element={<CheckoutRoute />} />
+              <Route path="/orders" element={<OrdersRoute />} />
+              <Route path="/orders/:id" element={<OrderDetailRoute />} />
+            </Route>
+          </Route>
+
           <Route path="/login" element={<Login />} />
           <Route path="/register" element={<Register />} />
           <Route path="/forgot-password" element={<ForgotPassword />} />

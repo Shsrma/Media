@@ -59,6 +59,26 @@ export const acceptQuotationFn = httpsCallable<AcceptQuotationInput, { ok: true;
   'acceptQuotation',
 )
 
+export interface PlaceCatalogueOrderItemInput {
+  productId: string
+  quantity: number
+  selectedMaterial?: string | null
+  selectedThickness?: string | null
+  selectedVariants?: Record<string, string> | null
+  customizationNote?: string | null
+}
+
+export interface PlaceCatalogueOrderInput {
+  items: PlaceCatalogueOrderItemInput[]
+  shippingAddress: AcceptQuotationInput['shippingAddress']
+  paymentMethod: 'cash' | 'upi' | 'bank_transfer'
+}
+
+export const placeCatalogueOrderFn = httpsCallable<
+  PlaceCatalogueOrderInput,
+  { ok: true; orderId: string; totalPaise: number }
+>(functions, 'placeCatalogueOrder')
+
 export interface UpdateOrderStatusInput {
   orderId: string
   newStatus: OrderStatus

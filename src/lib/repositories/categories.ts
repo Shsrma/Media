@@ -15,6 +15,11 @@ export function listActiveCategoriesPage(pageSize: number, after?: Parameters<ty
   })
 }
 
+export async function listActiveCategoriesForStorefront(maxItems = 100) {
+  const result = await listActiveCategoriesPage(maxItems)
+  return result.docs.map((d) => ({ ...d.data(), id: d.id }))
+}
+
 /** Seller/admin management view — includes archived categories, ordered for display. */
 export async function listAllCategoriesForSeller(maxItems = 200) {
   const result = await categoriesRepository.list({
