@@ -36,16 +36,17 @@ export default defineConfig({
     rolldownOptions: {
       output: {
         manualChunks(id) {
-          if (id.includes('node_modules/@firebase/firestore')) {
+          const normalized = id.replace(/\\/g, '/')
+          if (normalized.includes('node_modules/@firebase/firestore') || normalized.includes('node_modules/firebase/firestore')) {
             return 'vendor-firebase-firestore'
           }
-          if (id.includes('node_modules/firebase') || id.includes('node_modules/@firebase')) {
+          if (normalized.includes('node_modules/firebase') || normalized.includes('node_modules/@firebase')) {
             return 'vendor-firebase-core'
           }
-          if (id.includes('node_modules/framer-motion')) {
+          if (normalized.includes('node_modules/framer-motion')) {
             return 'vendor-motion'
           }
-          if (id.includes('node_modules/react') || id.includes('node_modules/react-router')) {
+          if (normalized.includes('node_modules/react') || normalized.includes('node_modules/react-router')) {
             return 'vendor-react'
           }
         },
