@@ -39,3 +39,51 @@ emulator-data
 *.njsproj
 *.sln
 *.sw?
+
+# --- Secrets: never commit these ---
+.env
+.env.*
+!.env.example
+!.env.sample
+*.env
+.envrc
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+keystore.properties
+secrets.json
+credentials.json
+client_secret*.json
+*serviceAccount*.json
+*service-account*.json
+*firebase-adminsdk*.json
+.secret.local
+
+# --- Installed packages ---
+node_modules/
+.venv/
+venv/
+
+# --- Cache, logs and test output ---
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+coverage/
+*.log
+
+# --- Local databases ---
+*.sqlite3
+.mongodb_data/
+
+# --- Editor and system files ---
+.idea/
+.DS_Store
+Thumbs.db
+
+# Dummy emulator values, safe to share
+!.env.test
