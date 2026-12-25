@@ -161,6 +161,29 @@ describe('auditLogs — never client-writable or client-readable', () => {
   })
 })
 
+describe('productCosts and settings/store', () => {
+  it('only sellers can read or write what an item costs to make', async () => {
+    const seller = testEnv.authenticatedContext('sellerA', { role: 'seller' }).firestore()
+    const customer = testEnv.authenticatedContext('customerA', { role: 'customer' }).firestore()
+    const guest = testEnv.unauthenticatedContext().firestore()
+    await assertSucceeds(seller.collection('productCosts').doc('prod1').set({ costPaise: 20000 }))
+    await assertSucceeds(seller.collection('productCosts').doc('prod1').get())
+    await assertFails(customer.collection('productCosts').doc('prod1').get())
+    await assertFails(guest.collection('productCosts').doc('prod1').get())
+    await assertFails(customer.collection('productCosts').doc('prod1').set({ costPaise: 1 }))
+  })
+
+  it('visitors can read shop contact details, but only sellers can change them', async () => {
+    const seller = testEnv.authenticatedContext('sellerA', { role: 'seller' }).firestore()
+    const customer = testEnv.authenticatedContext('customerA', { role: 'customer' }).firestore()
+    const guest = testEnv.unauthenticatedContext().firestore()
+    await assertSucceeds(seller.collection('settings').doc('store').set({ whatsapp: '919800000000' }))
+    await assertSucceeds(guest.collection('settings').doc('store').get())
+    await assertFails(customer.collection('settings').doc('store').set({ whatsapp: '910000000000' }))
+    await assertFails(seller.collection('settings').doc('bootstrap').set({ completed: false }))
+  })
+})
+
 describe('settings/bootstrap — internal flag', () => {
   it('no client, including super admin, can read the bootstrap flag', async () => {
     const admin = testEnv.authenticatedContext('adminA', { role: 'superAdmin' }).firestore()

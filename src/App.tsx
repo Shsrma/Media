@@ -9,6 +9,8 @@ import { Home } from '@/routes/Home'
 import { Login } from '@/routes/Login'
 import { Register } from '@/routes/Register'
 import { VerifyEmail } from '@/routes/VerifyEmail'
+import { StoreSettingsProvider } from '@/context/StoreSettingsProvider'
+import { ONLINE_CHECKOUT } from '@/lib/features'
 
 const ProductsRoute = lazy(() =>
   import('@/routes/ProductsRoute').then((m) => ({ default: m.ProductsRoute })),
@@ -23,6 +25,17 @@ const CheckoutRoute = lazy(() =>
 const OrdersRoute = lazy(() => import('@/routes/OrdersRoute').then((m) => ({ default: m.OrdersRoute })))
 const OrderDetailRoute = lazy(() =>
   import('@/routes/OrderDetailRoute').then((m) => ({ default: m.OrderDetailRoute })),
+)
+
+const ContactRoute = lazy(() => import('@/routes/ContactRoute').then((m) => ({ default: m.ContactRoute })))
+const CustomOrderRoute = lazy(() =>
+  import('@/routes/CustomOrderRoute').then((m) => ({ default: m.CustomOrderRoute })),
+)
+const ShopDetailsRoute = lazy(() =>
+  import('@/routes/seller/ShopDetailsRoute').then((m) => ({ default: m.ShopDetailsRoute })),
+)
+const SendDraftRoute = lazy(() =>
+  import('@/routes/seller/SendDraftRoute').then((m) => ({ default: m.SendDraftRoute })),
 )
 
 const SellerLayout = lazy(() =>
@@ -58,14 +71,16 @@ function App() {
     <BrowserRouter>
       <Suspense fallback={<RouteLoadingFallback />}>
         <Routes>
-          <Route element={<StoreLayout />}>
+          <Route element={<StoreSettingsProvider><StoreLayout /></StoreSettingsProvider>}>
             <Route path="/" element={<Home />} />
             <Route path="/products" element={<ProductsRoute />} />
             <Route path="/products/:slug" element={<ProductDetailRoute />} />
-            <Route path="/cart" element={<CartRoute />} />
+            <Route path="/contact" element={<ContactRoute />} />
+            <Route path="/custom-order" element={<CustomOrderRoute />} />
+            {ONLINE_CHECKOUT && <Route path="/cart" element={<CartRoute />} />}
 
             <Route element={<ProtectedRoute />}>
-              <Route path="/checkout" element={<CheckoutRoute />} />
+              {ONLINE_CHECKOUT && <Route path="/checkout" element={<CheckoutRoute />} />}
               <Route path="/orders" element={<OrdersRoute />} />
               <Route path="/orders/:id" element={<OrderDetailRoute />} />
             </Route>
@@ -89,6 +104,8 @@ function App() {
               <Route path="/seller/products/:id/edit" element={<ProductEditRoute />} />
               <Route path="/seller/categories" element={<CategoryManagementRoute />} />
               <Route path="/seller/materials" element={<MaterialManagementRoute />} />
+              <Route path="/seller/send-draft" element={<SendDraftRoute />} />
+              <Route path="/seller/shop" element={<ShopDetailsRoute />} />
               <Route path="/seller/custom-requests" element={<CustomRequestListRoute />} />
               <Route path="/seller/custom-requests/:id" element={<CustomRequestDetailRoute />} />
             </Route>

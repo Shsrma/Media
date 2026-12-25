@@ -19,7 +19,7 @@ export function SellerLayout() {
         Skip to content
       </a>
       <SellerSidebar />
-      <div className="flex min-h-svh flex-1 flex-col">
+      <div className="flex min-h-svh min-w-0 flex-1 flex-col">
         <header className="glass-panel sticky top-0 z-30 flex items-center justify-between border-b px-4 py-3 lg:px-8">
           <Link to="/seller" className="text-sm font-semibold lg:hidden">
             Shree Creation

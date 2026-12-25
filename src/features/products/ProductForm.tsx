@@ -19,6 +19,8 @@ import { createPendingDeletionQueue } from '@/lib/pendingDeletionQueue'
 import { createProductWithId, updateProduct } from '@/lib/repositories/products'
 import { listAllCategoriesForSeller } from '@/lib/repositories/categories'
 import { listAllMaterials } from '@/lib/repositories/materials'
+import { getProductCost, saveProductCost } from '@/lib/repositories/productCosts'
+import { formatPrice, formatRupees, parseRupees } from '@/lib/pricing'
 import { slugify, validateProductForm, type ProductFormErrors } from '@/lib/validation/productValidation'
 import type { CategoryDoc, MaterialDoc, ProductDoc } from '@/types/firestore'
 
@@ -37,6 +39,7 @@ function emptyForm(): FormState {
     categoryId: '',
     images: [],
     basePricePaise: 0,
+    maxPricePaise: null,
     type: 'catalogue',
     materialsAvailable: [],
     thicknessOptions: [],
@@ -63,6 +66,7 @@ export function ProductForm({ mode, initialProduct }: ProductFormProps) {
           categoryId: initialProduct.categoryId,
           images: initialProduct.images,
           basePricePaise: initialProduct.basePricePaise,
+          maxPricePaise: initialProduct.maxPricePaise ?? null,
           type: initialProduct.type,
           materialsAvailable: initialProduct.materialsAvailable,
           thicknessOptions: initialProduct.thicknessOptions ?? [],
@@ -153,6 +157,41 @@ export function ProductForm({ mode, initialProduct }: ProductFormProps) {
   const [priceRupeesInput, setPriceRupeesInput] = useState(() =>
     initialProduct?.basePricePaise ? (initialProduct.basePricePaise / 100).toString() : '',
   )
+  const [maxPriceInput, setMaxPriceInput] = useState(() =>
+    initialProduct?.maxPricePaise ? (initialProduct.maxPricePaise / 100).toString() : '',
+  )
+
+  // Cost price lives in its own seller-only collection, never on the public product.
+  // `null` means it has not loaded, so saving must not overwrite it.
+  const [costInput, setCostInput] = useState<string | null>(mode === 'create' ? '' : null)
+  const [costLoadFailed, setCostLoadFailed] = useState(false)
+  const costPaise = costInput === null ? null : parseRupees(costInput)
+  const costInvalid = costPaise !== null && !Number.isSafeInteger(costPaise)
+  const editProductId = mode === 'edit' ? initialProduct?.id : undefined
+  useEffect(() => {
+    if (!editProductId) return
+    let active = true
+    getProductCost(editProductId)
+      .then((paise) => {
+        if (active) setCostInput(paise === null ? '' : String(paise / 100))
+      })
+      .catch(() => {
+        if (active) setCostLoadFailed(true)
+      })
+    return () => {
+      active = false
+    }
+  }, [editProductId])
+
+  /** The product is already saved when this runs, so a failure is reported on its own. */
+  async function saveCost(productId: string) {
+    if (costInput === null) return
+    try {
+      await saveProductCost(productId, costPaise)
+    } catch {
+      showToast({ variant: 'error', title: 'Product saved, but the private cost was not. Try saving again.' })
+    }
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
@@ -163,12 +202,13 @@ export function ProductForm({ mode, initialProduct }: ProductFormProps) {
       categoryId: form.categoryId,
       description: form.description,
       basePricePaise: form.basePricePaise,
+      maxPricePaise: form.maxPricePaise,
       stockQty: form.stockQty,
       dimensions: form.dimensions,
       variantOptions: form.variantOptions,
     })
     setErrors(validation)
-    if (Object.keys(validation).length > 0) {
+    if (Object.keys(validation).length > 0 || costInvalid) {
       showToast({ variant: 'error', title: 'Fix the highlighted fields before saving.' })
       return
     }
@@ -178,11 +218,13 @@ export function ProductForm({ mode, initialProduct }: ProductFormProps) {
       if (mode === 'create') {
         const id = newProductId
         await createProductWithId(id, { ...form, ratingAvg: 0, ratingCount: 0 })
+        await saveCost(id)
         showToast({ variant: 'success', title: 'Product created.' })
         await flushPendingDeletions()
         navigate(`/seller/products/${id}/edit`)
       } else if (initialProduct) {
         await updateProduct(initialProduct.id, form)
+        await saveCost(initialProduct.id)
         showToast({ variant: 'success', title: 'Product saved.' })
         await flushPendingDeletions()
       }
@@ -327,7 +369,7 @@ export function ProductForm({ mode, initialProduct }: ProductFormProps) {
           </CardHeader>
           <CardContent className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
-              <Label htmlFor="price">Base price (₹)</Label>
+              <Label htmlFor="price">Selling price, from (₹)</Label>
               <Input
                 id="price"
                 type="number"
@@ -346,6 +388,49 @@ export function ProductForm({ mode, initialProduct }: ProductFormProps) {
                   {errors.basePricePaise}
                 </p>
               )}
+            </div>
+            <div>
+              <Label htmlFor="price-max">Selling price, up to (₹, optional)</Label>
+              <Input
+                id="price-max"
+                inputMode="decimal"
+                placeholder="Leave blank for one fixed price"
+                value={maxPriceInput}
+                aria-invalid={Boolean(errors.maxPricePaise)}
+                aria-describedby={errors.maxPricePaise ? 'price-max-error' : undefined}
+                onChange={(e) => {
+                  setMaxPriceInput(e.target.value)
+                  setField('maxPricePaise', parseRupees(e.target.value))
+                }}
+              />
+              {errors.maxPricePaise && (
+                <p id="price-max-error" className="mt-1 text-xs text-red-500">
+                  {errors.maxPricePaise}
+                </p>
+              )}
+            </div>
+            <div className="rounded-lg bg-muted/60 p-3 sm:col-span-2">
+              <Label htmlFor="cost">What it costs you to make (₹, private)</Label>
+              <Input
+                id="cost"
+                inputMode="decimal"
+                disabled={costInput === null}
+                value={costInput ?? ''}
+                aria-invalid={costInvalid}
+                aria-describedby="cost-help"
+                onChange={(e) => setCostInput(e.target.value)}
+              />
+              <p id="cost-help" className={`mt-1 text-xs ${costInvalid || costLoadFailed ? 'text-red-500' : 'text-muted-foreground'}`}>
+                {costLoadFailed
+                  ? 'Could not load the saved cost. Refresh to edit it.'
+                  : costInvalid
+                    ? 'Enter a valid amount, or leave it empty.'
+                    : costPaise !== null && form.basePricePaise > 0
+                      ? costPaise > form.basePricePaise
+                        ? `Selling at ${formatRupees(form.basePricePaise)} loses ${formatRupees(costPaise - form.basePricePaise)}.`
+                        : `You keep ${formatRupees(form.basePricePaise - costPaise)} at the starting price. Customers never see this.`
+                      : 'Customers never see this.'}
+              </p>
             </div>
             <div>
               <Label htmlFor="stock">Inventory quantity</Label>
@@ -576,7 +661,7 @@ export function ProductForm({ mode, initialProduct }: ProductFormProps) {
               <p className="font-medium">{form.title || 'Untitled product'}</p>
               <p className="text-xs text-muted-foreground">{selectedCategoryName || 'No category'}</p>
               <p className="text-sm font-semibold text-primary">
-                ₹{form.basePricePaise ? (form.basePricePaise / 100).toFixed(2) : '0.00'}
+                {formatPrice(form)}
               </p>
               <p className="line-clamp-3 text-xs text-muted-foreground">{form.description || 'No description yet.'}</p>
               {!form.isActive && <Alert variant="info">Draft — not visible to customers until published.</Alert>}

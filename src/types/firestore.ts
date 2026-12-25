@@ -60,6 +60,8 @@ export interface ProductDoc extends WithTimestamps {
   categoryId: string
   images: string[]
   basePricePaise: number
+  /** Set only when the price is a range ("from – to"). Missing on older products. Never store cost price here: products are public. */
+  maxPricePaise?: number | null
   type: 'catalogue' | 'custom_template'
   materialsAvailable: string[]
   /** Free-form thickness labels (e.g. ['3mm', '5mm']) independent of the materials collection — a product may offer a subset. */

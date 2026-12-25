@@ -8,7 +8,7 @@ export const Select = forwardRef<HTMLSelectElement, SelectHTMLAttributes<HTMLSel
       <select
         ref={ref}
         className={cn(
-          'h-10 w-full appearance-none rounded-lg border border-border bg-surface px-3 pr-9 text-sm text-surface-foreground',
+          'h-10 w-full appearance-none rounded-lg border border-border bg-surface px-3 pr-9 text-base sm:text-sm text-surface-foreground',
           'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
           'disabled:cursor-not-allowed disabled:opacity-50',
           className,

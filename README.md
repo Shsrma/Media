@@ -10,6 +10,20 @@ E-commerce and custom laser-cutting manufacturing platform for **Shree Creation*
 
 ---
 
+## Current Version: WhatsApp Catalogue
+
+Customers browse products and order on WhatsApp. The cart and checkout are hidden until the shop has a screen for managing orders (`VITE_ENABLE_ONLINE_CHECKOUT=true` shows them).
+
+- **Prices:** one fixed price or a "from – to" range, editable from the seller's product list.
+- **Cost price:** private, in the seller-only `productCosts` collection. Never add it to `products`, which visitors can read.
+- **Custom and bulk orders (`/custom-order`):** opens WhatsApp with the request filled in.
+- **Drafts (`/seller/send-draft`):** opens WhatsApp with an approval message. The seller attaches the draft picture.
+- **Contact and map (`/contact`):** filled in by the shop at `/seller/shop`.
+
+The feature list below describes the earlier plan and is partly out of date.
+
+---
+
 ## Project Introduction
 
 Shree Creation combines standard catalogue shopping with custom-made laser-cutting orders:
