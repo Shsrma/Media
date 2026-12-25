@@ -9,6 +9,10 @@ import { Textarea } from '@/components/ui/textarea'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Alert } from '@/components/ui/alert'
 import { ProductImage } from '@/components/store/ProductImage'
+import { WhatsAppButton } from '@/components/store/WhatsAppButton'
+import { formatPrice, hasPriceRange } from '@/lib/pricing'
+import { ONLINE_CHECKOUT } from '@/lib/features'
+import { productMessage } from '@/lib/whatsapp'
 import { useCart } from '@/hooks/useCart'
 import { useToast } from '@/hooks/useToast'
 import { getActiveProductBySlug } from '@/lib/repositories/products'
@@ -151,7 +155,7 @@ function ProductDetailInner({ slug }: { slug: string }) {
               {categoryName && <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{categoryName}</p>}
               <h1 className="text-2xl font-bold">{product.title}</h1>
               <div className="flex items-center gap-3">
-                <span className="text-2xl font-bold text-primary">₹{(product.basePricePaise / 100).toFixed(2)}</span>
+                <span className="text-2xl font-bold text-primary">{formatPrice(product)}</span>
                 <Badge variant={outOfStock ? 'danger' : 'success'}>
                   {outOfStock
                     ? 'Out of stock'
@@ -161,6 +165,12 @@ function ProductDetailInner({ slug }: { slug: string }) {
                 </Badge>
               </div>
             </div>
+
+            {hasPriceRange(product) && (
+              <p className="text-sm text-muted-foreground">
+                The price depends on size, material and design. We confirm it before you pay.
+              </p>
+            )}
 
             <p className="text-sm leading-relaxed text-muted-foreground whitespace-pre-wrap">{product.description}</p>
 
@@ -190,7 +200,7 @@ function ProductDetailInner({ slug }: { slug: string }) {
                       key={thickness}
                       type="button"
                       onClick={() => setSelectedThickness(thickness)}
-                      className={`inline-flex items-center gap-1 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
+                      className={`inline-flex items-center gap-1 min-h-10 rounded-lg border px-3.5 text-sm font-medium transition-colors ${
                         selectedThickness === thickness
                           ? 'border-primary bg-primary/15 text-primary'
                           : 'border-border hover:bg-muted'
@@ -215,7 +225,7 @@ function ProductDetailInner({ slug }: { slug: string }) {
                         key={val}
                         type="button"
                         onClick={() => setSelectedVariants((prev) => ({ ...prev, [variant.name]: val }))}
-                        className={`inline-flex items-center gap-1 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
+                        className={`inline-flex items-center gap-1 min-h-10 rounded-lg border px-3.5 text-sm font-medium transition-colors ${
                           active ? 'border-primary bg-primary/15 text-primary' : 'border-border hover:bg-muted'
                         }`}
                       >
@@ -233,6 +243,7 @@ function ProductDetailInner({ slug }: { slug: string }) {
                 <Label htmlFor="customization-note">Customization text / instructions (optional)</Label>
                 <Textarea
                   id="customization-note"
+                  maxLength={500}
                   placeholder="Enter name, house number, font preference, or engraving details…"
                   value={customizationNote}
                   onChange={(e) => setCustomizationNote(e.target.value)}
@@ -249,7 +260,7 @@ function ProductDetailInner({ slug }: { slug: string }) {
                     aria-label="Decrease quantity"
                     disabled={quantity <= 1 || outOfStock}
                     onClick={() => setQuantity((q) => Math.max(1, q - 1))}
-                    className="p-2 text-muted-foreground hover:text-foreground disabled:opacity-40"
+                    className="p-3.5 text-muted-foreground hover:text-foreground disabled:opacity-40"
                   >
                     <Minus className="h-3.5 w-3.5" />
                   </button>
@@ -259,14 +270,29 @@ function ProductDetailInner({ slug }: { slug: string }) {
                     aria-label="Increase quantity"
                     disabled={quantity >= maxQty || outOfStock}
                     onClick={() => setQuantity((q) => Math.min(maxQty, q + 1))}
-                    className="p-2 text-muted-foreground hover:text-foreground disabled:opacity-40"
+                    className="p-3.5 text-muted-foreground hover:text-foreground disabled:opacity-40"
                   >
                     <Plus className="h-3.5 w-3.5" />
                   </button>
                 </div>
               </div>
 
-              <div className="flex flex-col gap-2 sm:flex-row">
+              {!ONLINE_CHECKOUT && (
+                <WhatsAppButton
+                  className="w-full"
+                  label={outOfStock ? 'Ask when it is available' : 'Order on WhatsApp'}
+                  message={productMessage({
+                    title: product.title,
+                    price: formatPrice(product),
+                    quantity,
+                    thickness: selectedThickness,
+                    variants: selectedVariants,
+                    note: customizationNote,
+                    url: window.location.href,
+                  })}
+                />
+              )}
+              {ONLINE_CHECKOUT && <div className="flex flex-col gap-2 sm:flex-row">
                 <Button
                   type="button"
                   disabled={outOfStock}
@@ -290,7 +316,7 @@ function ProductDetailInner({ slug }: { slug: string }) {
                 >
                   Order now
                 </Button>
-              </div>
+              </div>}
             </div>
           </CardContent>
         </Card>

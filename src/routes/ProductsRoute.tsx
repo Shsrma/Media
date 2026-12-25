@@ -10,6 +10,8 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Alert } from '@/components/ui/alert'
 import { ProductImage } from '@/components/store/ProductImage'
+import { formatPrice } from '@/lib/pricing'
+import { ONLINE_CHECKOUT } from '@/lib/features'
 import { useCart } from '@/hooks/useCart'
 import { useToast } from '@/hooks/useToast'
 import { listActiveCategoriesForStorefront } from '@/lib/repositories/categories'
@@ -216,7 +218,7 @@ export function ProductsRoute() {
 
                   <div className="space-y-3 pt-2">
                     <div className="flex items-center justify-between">
-                      <span className="text-lg font-bold text-primary">₹{(product.basePricePaise / 100).toFixed(2)}</span>
+                      <span className="text-lg font-bold text-primary">{formatPrice(product)}</span>
                       <Badge variant={outOfStock ? 'danger' : 'success'}>
                         {outOfStock
                           ? 'Out of stock'
@@ -227,10 +229,11 @@ export function ProductsRoute() {
                     </div>
                     <div className="flex gap-2">
                       <Link to={`/products/${product.slug || product.id}`} className="flex-1">
-                        <Button type="button" variant="outline" size="sm" className="w-full">
-                          View details
+                        <Button type="button" variant="outline" className="w-full">
+                          {ONLINE_CHECKOUT ? 'View details' : 'View and order'}
                         </Button>
                       </Link>
+                      {ONLINE_CHECKOUT && (
                       <Button
                         type="button"
                         size="sm"
@@ -241,6 +244,7 @@ export function ProductsRoute() {
                         <ShoppingCart className="h-3.5 w-3.5" />
                         Add to cart
                       </Button>
+                      )}
                     </div>
                   </div>
                 </CardContent>

@@ -9,7 +9,7 @@ export function SellerMobileNav() {
       className="glass-panel fixed inset-x-0 bottom-0 z-40 flex items-center justify-around border-t px-1 py-2 lg:hidden"
     >
       {sellerNavItems.map(({ to, label, icon: Icon, end }) => {
-        const shortLabel = label === 'Custom requests' ? 'Requests' : label
+        const shortLabel = label === 'Shop details' ? 'Shop' : label === 'Send draft' ? 'Draft' : label
         return (
           <NavLink
             key={to}

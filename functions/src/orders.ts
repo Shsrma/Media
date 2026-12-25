@@ -297,6 +297,10 @@ export const placeCatalogueOrder = onCall({ region: 'asia-south1' }, async (requ
       if (product.availabilityStatus === 'out_of_stock') {
         throw new HttpsError('failed-precondition', `Product "${product.title ?? productId}" is out of stock.`)
       }
+      // A price range has no single payable amount, so it needs a quote from the shop.
+      if (typeof product.maxPricePaise === 'number' && product.maxPricePaise > product.basePricePaise) {
+        throw new HttpsError('failed-precondition', `Please contact the shop for the final price of "${product.title ?? productId}".`)
+      }
       if (typeof product.basePricePaise !== 'number' || !Number.isSafeInteger(product.basePricePaise) || product.basePricePaise <= 0) {
         throw new HttpsError('failed-precondition', `Product "${product.title ?? productId}" has invalid pricing.`)
       }

@@ -1,14 +1,17 @@
 import { Link, NavLink, Outlet } from 'react-router-dom'
-import { Moon, PackageCheck, ShoppingBag, ShoppingCart, Sparkles, Sun, User } from 'lucide-react'
+import { MapPin, Moon, PackageCheck, PenTool, ShoppingBag, ShoppingCart, Sparkles, Sun, User } from 'lucide-react'
 import { useTheme } from '@/hooks/useTheme'
 import { useAuth } from '@/hooks/useAuth'
 import { useCart } from '@/hooks/useCart'
+import { ONLINE_CHECKOUT } from '@/lib/features'
+import { useStoreSettings } from '@/hooks/useStoreSettings'
 import { cn } from '@/lib/utils'
 
 export function StoreLayout() {
   const { theme, toggleTheme } = useTheme()
   const { user, role } = useAuth()
   const { totalItems } = useCart()
+  const { settings } = useStoreSettings()
   const isSeller = role === 'seller' || role === 'superAdmin'
 
   return (
@@ -39,7 +42,24 @@ export function StoreLayout() {
               >
                 Catalogue
               </NavLink>
-              {user && (
+              {[
+                { to: '/custom-order', label: 'Custom orders' },
+                { to: '/contact', label: 'Contact' },
+              ].map(({ to, label }) => (
+                <NavLink
+                  key={to}
+                  to={to}
+                  className={({ isActive }) =>
+                    cn(
+                      'rounded-lg px-3 py-1.5 text-sm font-medium transition-colors',
+                      isActive ? 'bg-primary/15 text-primary' : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+                    )
+                  }
+                >
+                  {label}
+                </NavLink>
+              ))}
+              {ONLINE_CHECKOUT && user && (
                 <NavLink
                   to="/orders"
                   className={({ isActive }) =>
@@ -69,6 +89,7 @@ export function StoreLayout() {
           </div>
 
           <div className="flex items-center gap-2">
+            {ONLINE_CHECKOUT && (
             <Link
               to="/cart"
               aria-label={`Shopping cart (${totalItems} items)`}
@@ -82,6 +103,7 @@ export function StoreLayout() {
                 </span>
               )}
             </Link>
+            )}
 
             {user ? (
               <Link
@@ -94,7 +116,7 @@ export function StoreLayout() {
             ) : (
               <Link
                 to="/login"
-                className="rounded-lg bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:brightness-110"
+                className="whitespace-nowrap rounded-lg bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:brightness-110"
               >
                 Sign in
               </Link>
@@ -112,20 +134,26 @@ export function StoreLayout() {
         </div>
 
         {/* Mobile quick links */}
-        <nav aria-label="Mobile storefront navigation" className="flex items-center gap-2 border-t border-border/60 px-4 py-2 text-xs sm:hidden">
-          <Link to="/products" className="inline-flex items-center gap-1 rounded-md px-2 py-1 font-medium text-muted-foreground hover:bg-muted">
-            <ShoppingBag className="h-3.5 w-3.5" /> Catalogue
-          </Link>
-          {user && (
-            <Link to="/orders" className="inline-flex items-center gap-1 rounded-md px-2 py-1 font-medium text-muted-foreground hover:bg-muted">
-              <PackageCheck className="h-3.5 w-3.5" /> My orders
-            </Link>
-          )}
-          {isSeller && (
-            <Link to="/seller" className="rounded-md px-2 py-1 font-medium text-primary hover:bg-muted">
-              Seller
-            </Link>
-          )}
+        <nav aria-label="Mobile storefront navigation" className="flex items-center justify-around border-t border-border/60 px-2 text-sm sm:hidden">
+          {[
+            { to: '/products', label: 'Products', icon: ShoppingBag, show: true },
+            { to: '/custom-order', label: 'Custom', icon: PenTool, show: true },
+            { to: '/contact', label: 'Contact', icon: MapPin, show: true },
+            { to: '/orders', label: 'Orders', icon: PackageCheck, show: ONLINE_CHECKOUT && Boolean(user) },
+            { to: '/seller', label: 'Seller', icon: Sparkles, show: isSeller },
+          ]
+            .filter((item) => item.show)
+            .map(({ to, label, icon: Icon }) => (
+              <NavLink
+                key={to}
+                to={to}
+                className={({ isActive }) =>
+                  cn('inline-flex min-h-11 items-center gap-1.5 px-2 font-medium', isActive ? 'text-primary' : 'text-muted-foreground')
+                }
+              >
+                <Icon className="h-4 w-4" /> {label}
+              </NavLink>
+            ))}
         </nav>
       </header>
 
@@ -133,8 +161,12 @@ export function StoreLayout() {
         <Outlet />
       </main>
 
-      <footer className="border-t border-border/60 py-6 text-center text-xs text-muted-foreground">
-        Shree Creation (श्री क्रिएशन) · Laser &amp; acrylic cutting, nameplates, LED boards &amp; custom décor · Jaipur, Rajasthan
+      <footer className="border-t border-border/60 px-4 py-8 text-center text-sm text-muted-foreground">
+        <p>Shree Creation (श्री क्रिएशन) · Laser &amp; acrylic cutting, nameplates, LED boards &amp; custom décor</p>
+        <p className="mt-1">{settings.address || 'Jaipur, Rajasthan'}</p>
+        <Link to="/contact" className="mt-2 inline-flex min-h-11 items-center font-medium text-primary hover:underline">
+          Contact and directions
+        </Link>
       </footer>
     </div>
   )

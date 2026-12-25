@@ -1,9 +1,12 @@
+import { validatePriceRange } from '@/lib/pricing'
+
 export interface ProductFormValues {
   title: string
   slug: string
   categoryId: string
   description: string
   basePricePaise: number | null
+  maxPricePaise?: number | null
   stockQty: number | null
   dimensions?: {
     widthCm: number | null
@@ -58,6 +61,9 @@ export function validateProductForm(values: ProductFormValues): ProductFormError
     errors.basePricePaise = 'Base price is required.'
   } else if (!Number.isSafeInteger(values.basePricePaise) || values.basePricePaise <= 0) {
     errors.basePricePaise = 'Base price must be a positive amount.'
+  } else {
+    const rangeError = validatePriceRange(values.basePricePaise, values.maxPricePaise ?? null)
+    if (rangeError) errors.maxPricePaise = rangeError
   }
 
   if (values.stockQty !== null) {

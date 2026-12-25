@@ -74,6 +74,13 @@ service cloud.firestore {
       allow write: if isSeller();
     }
 
+    // ---------- productCosts (private) ----------
+    // What an item costs to make. Separate from products because every
+    // field of a published product is readable by visitors.
+    match /productCosts/{productId} {
+      allow read, write: if isSeller();
+    }
+
     // ---------- inventory ----------
     match /inventory/{inventoryId} {
       allow read: if isSeller();
@@ -241,6 +248,8 @@ service cloud.firestore {
       // write directly.
       allow read: if settingId != 'bootstrap';
       allow write: if settingId != 'bootstrap' && isSuperAdmin();
+      // The shop's own contact details can be edited by sellers too.
+      allow create, update: if settingId == 'store' && isSeller();
     }
 
     // ---------- coupons ----------

@@ -8,6 +8,8 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { ProductImage } from '@/components/store/ProductImage'
 import { listActiveCategoriesForStorefront } from '@/lib/repositories/categories'
 import { listActiveProductsForStorefront } from '@/lib/repositories/products'
+import { formatPrice } from '@/lib/pricing'
+import { ONLINE_CHECKOUT } from '@/lib/features'
 import { useAuth } from '@/hooks/useAuth'
 import type { CategoryDoc, ProductDoc } from '@/types/firestore'
 
@@ -55,7 +57,7 @@ export function Home() {
             Precision laser-cut nameplates, LED signage &amp; custom décor
           </h1>
           <p className="text-sm text-muted-foreground sm:text-base">
-            Explore ready-to-order acrylic, MDF, and sunboard creations crafted in Jaipur—or configure sizes and finishes before placing your order.
+            Explore ready-to-order acrylic, MDF, and sunboard creations crafted in Jaipur—or send us your own design and see a draft before we cut.
           </p>
           <div className="flex flex-wrap gap-3 pt-2">
             <Link to="/products">
@@ -63,9 +65,9 @@ export function Home() {
                 Browse catalogue <ArrowRight className="h-4 w-4" />
               </Button>
             </Link>
-            <Link to="/cart">
+            <Link to={ONLINE_CHECKOUT ? '/cart' : '/custom-order'}>
               <Button type="button" size="lg" variant="outline">
-                View cart
+                {ONLINE_CHECKOUT ? 'View cart' : 'Custom design'}
               </Button>
             </Link>
             {isSeller && (
@@ -140,7 +142,7 @@ export function Home() {
                     </div>
                     <p className="line-clamp-2 text-xs text-muted-foreground">{p.description}</p>
                     <div className="flex items-center justify-between pt-1">
-                      <span className="text-base font-bold text-primary">₹{(p.basePricePaise / 100).toFixed(2)}</span>
+                      <span className="text-base font-bold text-primary">{formatPrice(p)}</span>
                       <Badge variant={p.availabilityStatus === 'out_of_stock' ? 'danger' : 'success'}>
                         {p.availabilityStatus === 'in_stock'
                           ? 'In stock'
@@ -155,6 +157,20 @@ export function Home() {
             ))}
           </div>
         )}
+      </section>
+
+      <section className="border-t-2 border-primary pt-6">
+        <h2 className="text-xl font-semibold">Festive and bulk orders</h2>
+        <p className="mt-2 max-w-2xl text-muted-foreground">
+          Key holders, wall décor and rangolis in quantity for Diwali, weddings and shops. Tell us how many you need and by
+          when, so we can plan the cutting.
+        </p>
+        <Link
+          to="/custom-order?type=bulk"
+          className="mt-4 inline-flex min-h-11 items-center gap-2 font-medium text-primary hover:underline"
+        >
+          Ask about a bulk order <ArrowRight className="h-4 w-4" />
+        </Link>
       </section>
     </div>
   )

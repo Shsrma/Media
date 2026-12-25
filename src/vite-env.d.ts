@@ -12,6 +12,7 @@ interface ImportMetaEnv {
   readonly VITE_FIREBASE_FUNCTIONS_REGION?: string
   readonly VITE_USE_FIREBASE_EMULATORS?: string
   readonly VITE_FIREBASE_APPCHECK_SITE_KEY?: string
+  readonly VITE_ENABLE_ONLINE_CHECKOUT?: string
 }
 
 interface ImportMeta {

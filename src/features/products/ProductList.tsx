@@ -8,6 +8,7 @@ import { Badge } from '@/components/ui/badge'
 import { Skeleton } from '@/components/ui/skeleton'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Alert } from '@/components/ui/alert'
+import { QuickPrice } from '@/features/products/QuickPrice'
 import { useToast } from '@/hooks/useToast'
 import { archiveProduct, listAllProductsForSeller, restoreProduct } from '@/lib/repositories/products'
 import { listAllCategoriesForSeller } from '@/lib/repositories/categories'
@@ -200,7 +201,35 @@ export function ProductList() {
       )}
 
       {state.status === 'ready' && filtered.length > 0 && (
-        <div className="overflow-x-auto rounded-xl border border-border">
+        <ul className="divide-y divide-border rounded-xl border border-border md:hidden">
+          {pageItems.map((p) => (
+            <li key={p.id} className="space-y-2 p-4">
+              <div className="flex items-start justify-between gap-3">
+                <Link to={`/seller/products/${p.id}/edit`} className="font-medium hover:text-primary">
+                  {p.title}
+                </Link>
+                <Badge variant={p.isActive ? 'success' : 'muted'}>{p.isActive ? 'Active' : 'Archived'}</Badge>
+              </div>
+              <p className="text-xs text-muted-foreground">{categoryName(p.categoryId) ?? 'No category'}</p>
+              <QuickPrice product={p} onSaved={load} />
+              <div className="flex gap-2">
+                <Link
+                  to={`/seller/products/${p.id}/edit`}
+                  className="inline-flex h-10 items-center rounded-lg border border-border px-4 text-sm font-medium hover:bg-muted"
+                >
+                  Edit
+                </Link>
+                <Button type="button" variant="ghost" onClick={() => handleArchiveToggle(p)}>
+                  {p.isActive ? 'Archive' : 'Restore'}
+                </Button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {state.status === 'ready' && filtered.length > 0 && (
+        <div className="hidden overflow-x-auto rounded-xl border border-border md:block">
           <table className="w-full text-left text-sm">
             <thead className="bg-muted/50 text-xs uppercase text-muted-foreground">
               <tr>
@@ -226,7 +255,7 @@ export function ProductList() {
                     <div className="text-xs text-muted-foreground">{p.slug}</div>
                   </td>
                   <td className="px-4 py-3 text-muted-foreground">{categoryName(p.categoryId) ?? '—'}</td>
-                  <td className="px-4 py-3">₹{(p.basePricePaise / 100).toFixed(2)}</td>
+                  <td className="px-4 py-3"><QuickPrice product={p} onSaved={load} /></td>
                   <td className="px-4 py-3">
                     <Badge variant={p.isActive ? 'success' : 'muted'}>{p.isActive ? 'Active' : 'Archived'}</Badge>
                   </td>
